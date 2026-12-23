@@ -130,7 +130,7 @@ def interpret(text, current, now):
     elif re.search("[ऀ-ॿ]", t):
         lang = "hi"
     elif not re.fullmatch(YES, t) and t not in ("no", "nahi", "stop"):
-        if re.search(r"\b(kal|aaj|parso|shaam|dopahar|subah|nahi|karo|kar|chahiye|bhej|hai|mera|kardo|hain)\b", t):
+        if re.search(r"\b(kal|aaj|parso|shaam|dopahar|subah|nahi|karo|kar|chahiye|bhej|hai|mera|kardo|hain|se)\b", t):
             lang = "hinglish"
         elif re.search(r"\b(tomorrow|today|please|morning|afternoon|evening|want|change|deliver|return|cancel)\b", t):
             lang = "en"

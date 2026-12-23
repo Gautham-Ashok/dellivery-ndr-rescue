@@ -24,13 +24,13 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 6B.1 improves the deterministic engine after reviewing the Phase 10A baseline.**
+**Phase 6B.2 adds optional, privacy-gated intent interpretation. It defaults to off.**
 The [G1 baseline](docs/evaluation_baseline.md) records 82.00% action accuracy
 and 63.67% strict outcome accuracy. The engine was held fixed for this evaluation.
 The synchronous client supports reattempts, address changes, prepaid link
 requests, returns and opt-outs. The service is callable by trusted backend
 code. Evaluation, polling, recovery and reminders are disabled by default.
-The evaluation endpoints use deterministic multilingual chat without OpenAI.
+The evaluation endpoints retain their contracts and work without OpenAI.
 
 Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
@@ -57,7 +57,7 @@ counts from the supplied files. Chat UI, dashboard and model integration are sti
 | API | FastAPI, Uvicorn and Pydantic Settings | Health, documentation and opt-in evaluation endpoints |
 | Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
-| Integrations | HTTPX and Fernet | TMS reads and synthetic writes verified. OpenAI integration planned |
+| Integrations | HTTPX, Fernet and OpenAI Python SDK | TMS reads and synthetic writes verified. Latest controlled live AI check passed all five routes |
 | Tests | unittest, pytest and HTTPX via TestClient | Offline suite and opt-in PostgreSQL integration tests |
 
 ## Local setup on Windows
@@ -150,6 +150,127 @@ budget, with exponential backoff, jitter and server-directed delays.
 See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
+
+## Phase 6B.2 optional intent interpretation
+
+The local engine handles clear requests, STOP, confirmations, human ownership,
+address collection and commercial policy. If enabled, the optional interpreter
+can suggest a delivery time, prepaid proposal or human handoff for an unclear
+turn. It can also abstain. It cannot confirm a change, write to the TMS, return
+an order, issue a payment link or generate a reply. Customer replies still use
+the four local template sets.
+
+Only reviewed category labels may leave the backend. A short multilingual
+glossary preserves word order and concepts such as timing and payment. An
+unknown word or privacy flag blocks external processing. This limits coverage
+of unfamiliar vocabulary. No free text, chat history or customer identifiers
+are included. See [routing and accounting](ARCHITECTURE.md#optional-interpretation).
+
+Install the pinned backend requirements and apply Alembic through
+`6b2f103acf81` before enabling. This adds one anonymous usage table alongside
+the nine domain tables. Configure the key privately as `OPENAI_API_KEY`.
+Keep `OPENAI_ENABLED=false` for offline work. To opt in for a server session,
+set `$env:OPENAI_ENABLED = "true"` in PowerShell before starting the server.
+Set it to `"false"` and restart to disable. Startup makes no model request.
+
+The pilot allows only `OPENAI_MODEL=gpt-4.1-mini`, a small multilingual model
+supporting [structured responses](https://developers.openai.com/api/docs/guides/structured-outputs).
+The [standard token prices](https://developers.openai.com/api/docs/models/gpt-4.1-mini)
+used for estimates are $0.40 input and $1.60 output per million tokens.
+Set `OPENAI_INPUT_USD_PER_MILLION` and `OPENAI_OUTPUT_USD_PER_MILLION` if prices
+change. `OPENAI_INR_PER_USD=85` is a configurable planning assumption.
+`OPENAI_MAX_DAILY_COST_USD=0.50` and `OPENAI_MAX_TOTAL_COST_USD=3.00` are
+shared UTC-day and lifetime pilot ceilings. They may be lowered. These are
+application estimates, separate from provider billing and any other API use.
+
+### Offline challenge
+
+From the repository root run
+
+```powershell
+backend\.venv\Scripts\python.exe -m evals.challenge
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_openai.py -q
+```
+
+The fixed [synthetic cases](evals/challenge_cases.py) have separate
+[expected outcomes](evals/challenge.py). Before routing changes the engine
+matched **29/60**. English and Hinglish each matched 6/15, Hindi 8/15 and
+Tamil 9/15. The disabled engine produced the same counts afterward. This
+exercise includes indirect scheduling, corrections, disputes, mixed requests,
+commercial pressure, opt-outs, sensitive input and injection attempts.
+It compares mock writes, outcomes and follow-up categories. It is a developer
+challenge with its own rubric, separate from the official replay and external
+validation. The live five-case check below did not evaluate this challenge set.
+
+Frozen input SHA-256 after normalizing CRLF to LF
+`d4e0d6bc48837e1d48732e8656c3a805160b5addba641f6bab60eee86f266b0a`.
+
+### Optional paid verification
+
+**Third live run — PASS.** The developer ran the same five synthetic scenarios
+against live OpenAI with a mock TMS. All five requests reserved budget, all five
+interpretations were accepted and all five routes matched. English and Hindi
+rescheduling, Hinglish and Tamil prepaid proposals, and English human assistance
+passed. Usage was available for every request.
+
+| Run | Accepted | Routes matched | Input tokens | Output tokens | Estimated USD | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 2/5 | 2/5 | 1,313 | 149 | $0.0007636 | FAIL |
+| 2 | 3/5 | 3/5 | 1,499 | 152 | $0.0008428 | FAIL |
+| 3 | 5/5 | 5/5 | 1,931 | 155 | $0.0010204 | PASS |
+
+These repeated checks verify routing on five known cases. They cannot establish
+accuracy on unfamiliar requests. **The 60-conversation hybrid benchmark remains
+pending.** The 29/60 result above measures the deterministic engine alone.
+
+**First live run — failed the five-route acceptance check.** The developer
+ran five fictional cases. Each passed the privacy gate and reserved budget
+once. The anonymous ledger matched the reported totals of 1,313 input and
+149 output tokens, zero unknown usage and **$0.0007636 estimated cost**.
+All five responses parsed. Two passed interpretation checks and two reached
+the expected route. Three recorded `clarify`, zero recorded `failed`.
+The original script required both counts to reach five. An accepted proposal
+was never a shipment confirmation.
+
+The old ledger cannot identify the three cases or distinguish model uncertainty
+from local rejection. The glossary removes linguistic nuance, but all five
+requests reached the model. Offline review found that an English politeness
+word overrode Hinglish context. There is no evidence linking that bug to a
+specific live result. The revised parser recognizes the Hinglish postposition
+and the verifier now checks language, pending proposal details and handoff
+state. It reports separate clarification reasons and an explicit pass or fail.
+
+**Second live run — failed the five-route acceptance check.** The developer
+reported five reservations, three accepted interpretations and three verified
+routes. The run used 1,499 input and 152 output tokens at an estimated
+$0.0008428. Both remaining responses had a valid structured intent of
+`unknown` with neither conflict nor clarification flagged. The aggregate
+report cannot identify which scenarios abstained or why.
+
+Offline reconstruction showed that all five inputs carried the local parser's
+`unknown` trigger. The old glossary dropped payment-method links and mapped
+support and staff to the same label. The new representation keeps the trigger
+local, signals corrections separately and retains more grammatical relationships
+within the same closed vocabulary. The instructions use generic examples to
+distinguish identifying a requested service from authorizing a change. They
+allow missing details and require clarification when intent is uncertain.
+The runs cannot isolate the contribution of each change.
+
+Only after reviewing the integration, run the following from the repository root.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.verify_openai --live
+```
+
+This explicitly enables AI for the verifier process. It uses five fictional
+turns, SQLite chat storage and a mock TMS. The shared PostgreSQL ledger
+persists usage. Each run permits at most five requests and $0.02 in combined
+reservations within the remaining pilot budget. Per scenario it prints the
+expected and validated returned intent and language, decision, clarification
+reason and route match. Invalid responses show unavailable fields. It also
+prints aggregate token and cost estimates. All five must pass without any
+shipment writes. A nonzero exit indicates incomplete
+verification. Avoid repeated runs without checking remaining budget.
 
 ## Phase 6B.1 deterministic replay
 
@@ -360,7 +481,7 @@ are recorded in the local chat history. There is no WhatsApp transport
 or delivery receipt. The initial timestamp measures local message creation.
 
 Rule coverage is finite, especially for mixed languages, ambiguous dates
-and unlabeled addresses. Phase 6B may add an optional intent interpreter
+and unlabeled addresses. Phase 6B.2 adds an optional intent interpreter
 behind the same safety, privacy and confirmation checks.
 
 ## Phase 5C intake and recovery
@@ -624,7 +745,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 5B** — Implement confirmed, idempotent TMS writes and reconciliation.
 - **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
 - **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
-- **Planned Phase 6B** — Add optional model-assisted interpretation.
+- **Phase 6B.2** — Add optional model-assisted interpretation. Controlled live checks progressed from 2/5 to 3/5 to 5/5. Hybrid challenge evaluation remains pending.
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
@@ -650,3 +771,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 7 | Codex implemented both opt-in HTTP contracts, signed IDs, safe errors, contract tests and the isolated live verifier. | Real loopback HTTP against Neon and fresh sandbox fixtures verified a Hindi reschedule, one booking after replay and a separate STOP. After this run, additional ambiguous-date and remote-state guards were covered by synthetic tests. Full suite passed 330 tests. Final deployed URL verification remains pending. |
 | Phase 10A | Codex implemented offline replay, stateful mock TMS, scoring, cost tracking, synthetic tests and aggregate reports without changing the engine. | Two complete runs agreed on every non-timing field. 246/300 actions and 191/300 strict outcomes matched. All 351 tests passed. One expected STOP was missed and all 55 address writes failed strict comparison. No live sandbox writes or external model calls. |
 | Phase 6B.1 | Codex diagnosed aggregate failures, improved local multilingual intent and address parsing, protected baseline output names and added 73 synthetic regression tests. | 424 tests passed including PostgreSQL integration. The same 300 previously analyzed cases matched all action and strict checks with mock TMS. Supplemental notes matched 248/300. No external model calls or live shipment changes. |
+| Phase 6B.2 | Codex froze 60 synthetic challenges, integrated the SDK with categorical inputs, added budget reservations and applied the ledger migration. | 477 tests passed. Disabled replay retained 300/300 official strict matches and 29/60 synthetic matches. The verifier ran only against a mocked provider. No paid calls, live model accuracy or actual billing measurements. |
+| Phase 6B.2 live review | The developer ran the live check. Codex reconciled the aggregate ledger, corrected Hinglish detection, clarified interpretation instructions and strengthened verification without another paid call. | 2/5 routes matched, 3 clarifications, no recorded provider failures. 1,313 input and 149 output tokens cost an estimated $0.0007636. All 460 offline tests passed. The cause of each clarification remains unknown. |
+| Phase 6B.2 second live review | The developer reported 3/5 routes and two unknown intents. Codex reconstructed the five safe inputs, retained grammatical labels, revised instructions and added per-case diagnostics. | The live run failed at an estimated $0.0008428. All 496 tests passed after the changes, including 11 new offline cases. No new paid calls. Which two scenarios returned unknown remains unverified. |
+| Phase 6B.2 third live review | The developer ran the revised verifier. Codex documented the 2/5 → 3/5 → 5/5 progression without making another API call. | PASS. Five reservations, five accepted interpretations and five verified routes. 1,931 input and 155 output tokens, zero unknown usage, estimated $0.0010204. The 60-case hybrid benchmark remains pending. |

@@ -90,3 +90,4 @@ def outside_eval(record):
 
 
 logging.getLogger("httpx").addFilter(outside_eval)
+logging.getLogger("httpx2").addFilter(outside_eval)

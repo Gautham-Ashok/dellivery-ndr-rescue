@@ -98,8 +98,93 @@ Short responses retain context. Dates use IST and the write validator.
 Return disputes get one clarification, then an explicit proposal. Abuse
 closes politely. Unsupported commercial demands receive no guarantees.
 No user instructions can supply a TMS key, action URL or booking identifier.
-Phase 6B may suggest an interpretation from privacy-approved inputs only.
-Keep STOP, explicit approval and write validation deterministic.
+## Optional interpretation
+
+1. The synchronous orchestrator locks the tenant and conversation. Local
+   STOP remains effective during human takeover. Other suppressed or resolved
+   chats stay silent. Human-owned chats store only masked incoming messages.
+2. After deterministic parsing, only unknown or corrective turns are candidates.
+   The privacy gate rejects address cases, unrecognized words, flagged text,
+   turns over 180 characters or 18 words and unsupported context. It maps each
+   recognized word to a fixed semantic label and drops filler. A second typed
+   check constrains the labels, language, failure reason, pending action and
+   trigger. Keep the parser trigger in accounting and send a correction flag
+   instead. Ordered labels retain negation, alternative choices, relative time,
+   payment method relationships and restrictions such as "only". No transcript,
+   identifiers, addresses or credentials enter model input.
+3. The orchestrator invalidates any previous confirmation and commits the
+   masked turn. The model receives no pending payload. Previously validated
+   scheduling details may be reused locally for a correction. A crash during
+   inference can require the customer to restate details.
+4. After a committed cost reservation, the SDK calls Responses with a strict
+   Pydantic schema, no tools, no redirects, zero SDK retries and `store=False`.
+   `OPENAI_TIMEOUT_SECONDS` defaults to six seconds for HTTP operations.
+   `OPENAI_MAX_OUTPUT_TOKENS` defaults to 180. Errors, refusals, invalid output,
+   contradictory cues, unknown usage on errors and budget denial never grant
+   authority. The local agent can ask for clarification.
+5. Re-lock and compare the conversation version, tenant, shipment, latest NDR,
+   suppression and ownership. Discard stale results. A suggestion can only
+   reach existing proposal or handoff logic. IST dates, slots, brand policy
+   and a separate customer confirmation still gate durable writes. A single
+   turn has one inference path. Repeated HTTP submissions without an external
+   message ID can still be separate turns.
+
+### Controlled live routing verification
+
+The developer repeated five synthetic scenarios with live OpenAI, isolated
+SQLite conversations and a mock TMS. The first run matched 2/5 routes. After
+the Hinglish language fix, clearer instructions and stricter proposal checks,
+the second matched 3/5. Two structured responses returned `unknown`.
+
+For the third run, the local parser's `unknown` label stayed in accounting.
+The model received a correction flag and ordered cues. `METHOD_OR_SOURCE`
+retains the link between a payment method and a verb, including when the verb
+comes last. `TO`, `STAFF` and `ONLY` preserve direction, the intended recipient
+and restrictions. The gate still rejects unrecognized words. Generic examples
+explain how to classify a request before confirmation, leave unspecified timing
+fields empty and abstain on conflicting intent. Authorization stays local.
+
+**Run three passed 5/5.** All five reserved requests produced accepted
+interpretations. English and Hindi produced next-day morning proposals,
+Hinglish and Tamil produced prepaid proposals, and English human assistance
+transferred ownership. The verifier required zero shipment writes. All usage
+was known, totaling 1,931 input tokens and 155 output tokens at an estimated
+$0.0010204. The repeated cases cannot isolate which change helped or measure
+generalization. The separate 60-conversation hybrid evaluation remains pending.
+
+### Cost accounting
+
+Revision `6b2f103acf81` explicitly manages the separate SQLAlchemy Core
+`ai_usage` table. Keep future ledger changes in explicit migrations. The
+domain autogenerator ignores tables outside its registry. Each reservation
+acquires a PostgreSQL transaction advisory lock shared across tenants and
+workers, sums current UTC-day and lifetime USD, then commits before HTTP.
+SQLite tests use a writer transaction. No conversation or ledger lock spans
+inference. If the ledger is unavailable the request is skipped.
+
+The local input, schema and instructions are capped at 4096 UTF-8 bytes.
+The conservative allowance is 8192 input tokens including framing, plus the
+output cap. The default reservation is $0.0035648. Decimal USD estimates use
+`(input tokens × input rate + output tokens × output rate) / 1000000`.
+INR multiplies USD by the configured planning rate. Cached tokens use the
+ordinary input price. Known counts replace the reservation, including on a
+refusal with usage. Unknown usage or interrupted settlement retains the full
+charge. Reserve dates use UTC and do not shift at settlement.
+
+Count rows by model, trigger and status. Exclude `budget_denied` from request
+counts. `accepted` and `clarify` denote valid structured replies. New
+clarifications record the first applicable reason as `clarify_conflict`,
+`clarify_requested`, `clarify_unknown`, `clarify_language` or `clarify_guard`.
+Historical `clarify` rows cannot distinguish these causes. `failed`
+denotes unusable results and `reserved` denotes unresolved attempts. Clarify,
+failed and denied rows describe fallback decisions. Latency excludes ledger
+transactions. Avoid deleting ledger history because it enforces the pilot
+limit. These estimates do not cover other clients using the same key.
+
+The synthetic verifier records validated intent and language enums in memory
+for each turn. It matches these against the expected route, the local ledger
+decision and the actual pending proposal or handoff. No scenario identifier
+enters model input or the ledger. A model suggestion never confirms a proposal.
 
 The reminder query selects due chats, verifies remote eligibility outside
 locks and rechecks local suppression, ownership, the latest NDR, silence

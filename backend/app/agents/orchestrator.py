@@ -17,6 +17,7 @@ from ..services.protection import ProtectionError
 from .address_parser import merge_address, missing
 from .date_parser import alternatives, date_problem
 from .intents import Intent, interpret, stop_requested
+from .openai_interpreter import Interpreter, eligible
 from .templates import LANG, TEXT, say
 from .turns import clear, handoff, latest, lock_chat, minutes, reply, resolve, save, suppressed
 
@@ -32,12 +33,13 @@ def when(lang, request):
 
 
 class Orchestrator:
-    def __init__(self, intake: IngestionService):
+    def __init__(self, intake: IngestionService, interpreter=None):
         self.intake = intake
         self.sessions = intake.sessions
         self.clock = intake.clock
         self.settings = intake.settings
         self.protection = intake.identity.protection
+        self.interpreter = interpreter or Interpreter(self.sessions, self.settings)
 
     def start_conversation(self, awb, tms_api_key):
         result = self.intake.ingest_by_awb(awb, tms_api_key)
@@ -137,13 +139,17 @@ class Orchestrator:
                 else:
                     if suppressed(db, chat, parcel) or chat.state == "resolved":
                         return silent()
+                    if chat.owner != "agent":
+                        chat.first_response_at = chat.first_response_at or now
+                        save(db, chat, "customer", redact(text).display, now)
+                        return silent()
                     parsed = interpret(text, chat.language, now)
+                    # Even turns at the same timestamp invalidate in-flight inference.
+                    chat.version += 1
                     chat.language = parsed.language
                     chat.first_response_at = chat.first_response_at or now
                     chat.reminder_due_at = None
                     save(db, chat, "customer", redact(text).display, now)
-                    if chat.owner != "agent":
-                        return silent()
                     if not service or not latest(db, chat):
                         handoff(chat, now)
                         return reply(db, chat, say(chat.language, "failure"), now)
@@ -154,7 +160,17 @@ class Orchestrator:
                             return silent()
                         return self._complete(db, service, case, chat, parcel, op)
                     try:
-                        work = self._turn(db, service, case, chat, parcel, parsed, text)
+                        context = eligible(self.settings, chat, parsed, text)
+                        if context:
+                            # Invalidate before releasing the lock. A concurrent yes must
+                            # never confirm the proposal that is being corrected.
+                            kind, data, _ = self._load(service, case, parcel, chat)
+                            clear(chat)
+                            chat.state = "awaiting_reply"
+                            db.flush()
+                            work = "interpret", (context, chat.version, kind, data, now)
+                        else:
+                            work = self._turn(db, service, case, chat, parcel, parsed, text)
                     except (OperationError, ProtectionError):
                         handoff(chat, now)
                         return reply(db, chat, say(chat.language, "failure"), now)
@@ -162,12 +178,33 @@ class Orchestrator:
                         return work
             # No request, retry wait or remote validation inside a transaction.
             kind, value = work
+            if kind == "interpret":
+                return self._assisted(service, case, *value)
             if kind == "address":
                 return self._check_address(service, case, *value)
             service.execute(case, value)
             if kind == "stop":
                 return silent()
             return self.finish(service, case, value)
+
+    def _assisted(self, service, case, context, version, kind, data, now):
+        suggestion = self.interpreter.suggest(context, now)
+        with self.sessions.begin() as db:
+            current, chat, parcel = lock_chat(db, case.conversation_id)
+            if (current != case or chat.version != version or chat.owner != "agent"
+                    or chat.state != "awaiting_reply" or parcel.status != "open"
+                    or suppressed(db, chat, parcel) or not latest(db, chat)):
+                return silent()
+            if not suggestion or suggestion.intent not in (
+                    Intent.RESCHEDULE, Intent.SWITCH_PREPAID, Intent.HUMAN_REQUEST):
+                return reply(db, chat, say(chat.language, "help"), self.clock())
+            try:
+                if kind == "reattempt" and suggestion.intent == Intent.RESCHEDULE:
+                    self._draft(chat, kind, data)
+                return self._turn(db, service, case, chat, parcel, suggestion, "")
+            except (OperationError, ProtectionError, ValidationError):
+                handoff(chat, self.clock())
+                return reply(db, chat, say(chat.language, "failure"), self.clock())
 
     def _turn(self, db, service, case, chat, parcel, parsed, text):
         now, lang, intent = self.clock(), chat.language, parsed.intent
