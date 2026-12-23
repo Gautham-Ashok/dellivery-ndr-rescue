@@ -1,0 +1,85 @@
+# Local configuration and credentials
+.env
+.env.*
+.envrc
+*.env
+!.env.example
+.aws/
+secrets/
+credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Private inputs and dataset archives
+data/
+client_brief.md
+kickoff_transcript.md
+*.jsonl
+*.ndjson
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.zst
+
+# Python environments, caches and packaging
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+*.egg-info/
+.eggs/
+
+# Node and build output
+node_modules/
+.vite/
+*.tsbuildinfo
+build/
+dist/
+out/
+
+# Local databases, dumps and logs
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite*-*
+*.dump
+pgdata/
+logs/
+*.log
+*.log.*
+
+# Test and coverage reports
+.coverage
+.coverage.*
+coverage.xml
+coverage/
+htmlcov/
+.nyc_output/
+
+# Editor and operating system files
+.idea/
+.vscode/
+.vs/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
