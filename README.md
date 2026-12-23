@@ -24,10 +24,12 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 2 covers discovery and offline dataset analysis.** Read the
+**Phase 3 adds a runnable FastAPI service with a liveness check, restricted
+CORS and API documentation.** It starts without database, TMS or OpenAI
+credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. The server, database, chat, dashboard, model
+counts from the supplied files. The database, chat, dashboard, model
 integration and evaluation endpoints are still planned.
 
 ## Technology stack
@@ -35,11 +37,11 @@ integration and evaluation endpoints are still planned.
 | Area | Technology | Status |
 | --- | --- | --- |
 | Runtime | Python 3.12 | Local environment verified |
-| API | FastAPI | Planned |
+| API | FastAPI, Uvicorn and Pydantic Settings | Liveness and documentation implemented |
 | Storage | PostgreSQL and SQLAlchemy | Planned |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
-| Integrations | HTTPX and OpenAI API | Planned |
-| Tests | Python unittest for analysis, Pytest for application tests | Analysis tests implemented |
+| Integrations | HTTPX and OpenAI API | External calls planned |
+| Tests | unittest, pytest and HTTPX via TestClient | Analysis and API tests implemented |
 
 ## Local setup on Windows
 
@@ -51,15 +53,47 @@ backend\.venv\Scripts\python.exe --version
 ```
 
 If the launcher cannot find Python, check `python --version`. If it reports
-3.12.x, use `python -m venv backend/.venv` instead. The analysis and tests
-use only the Python standard library.
+3.12.x, use `python -m venv backend/.venv` instead. Skip environment creation
+when `backend/.venv` already exists.
 
-Use `.env.example` as a template for a private `.env`. Set `PILOT_DATA_DIR`
-to the directory containing the five original pilot files. Keep them read-only
-and outside version control. Evaluation defaults to disabled.
+## Run the backend on Windows
+
+Use PowerShell from the repository root. The development requirements include
+the runtime packages and test tools. For a runtime-only install, use
+`backend/requirements.txt` instead of `backend/requirements-dev.txt`.
+
+```powershell
+backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+The API reads the repository root `.env` if present. Use `.env.example` as a
+template only when you need a new private file. Process variables take
+precedence. Blank optional settings fall back to defaults. Evaluation is off
+by default. Set `FRONTEND_URL` to a single browser origin without a path.
+Access logging is disabled to keep client addresses and query strings out of logs.
+
+- [Health](http://127.0.0.1:8000/health) reports that the API can respond.
+  It does not check PostgreSQL, TMS or OpenAI.
+- [Swagger UI](http://127.0.0.1:8000/docs) and [ReDoc](http://127.0.0.1:8000/redoc)
+  display the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
+
+In a second PowerShell window, check the running service and run all tests
+from the repository root. The tests use an in-memory API and temporary
+analysis fixtures, so they can also run with the server stopped.
+
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:8000/health
+backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+```
+
+Press Ctrl+C in the server window to stop Uvicorn. The pinned Starlette
+version warns that TestClient support for HTTPX is deprecated. Recheck
+transport compatibility before upgrading.
 
 ## Reproduce the pilot analysis on Windows
 
+Keep the five original files read-only and outside version control.
 In the root `.env`, enter `PILOT_DATA_DIR=` followed by the absolute directory
 path on the same line. The script reads `ndr_events.jsonl` and
 `sample_conversations.jsonl` there. A process environment variable takes
@@ -78,16 +112,17 @@ records stop the run before replacement. Check the reported line locally
 without sharing its contents. Only reviewed category labels appear by name.
 New labels are grouped under “Other (unreviewed)” until reviewed for privacy.
 
-Run the tests with temporary synthetic records, without the pilot pack.
+Run just the standard-library analysis tests without the pilot pack.
 
 ```powershell
-backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_analyze_pilot.py -v
 ```
 
 ## Development roadmap
 
 - **Phase 1** — Establish the project layout, local Python environment and privacy safeguards.
 - **Phase 2** — Document discovery and reproduce the pilot analysis with tests.
+- **Phase 3** — Add the FastAPI foundation, typed configuration and liveness tests.
 - **Planned** — Verify endpoint contracts and clarify reminder and handoff timing
   before defining the API and storage model.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
@@ -102,3 +137,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
 | Phase 1 | Codex prepared the directory structure, ignore rules, configuration template and documentation. | Verified the local Python 3.12 environment. The brief and transcript were unavailable during initial setup. No product behavior or performance was evaluated. |
 | Phase 1 follow-up | Codex reviewed the pilot documents, inspected both JSONL schemas locally and documented `PILOT_DATA_DIR`. | Counts matched the pilot README (2,000 events and 300 sample conversations). These are dataset sizes, not performance results. |
 | Phase 2 | Codex drafted the discovery note, wrote the local analysis script and synthetic tests, and generated the report. | Ran the analysis and 10 tests. Proposed metrics still need client review. No live outcomes were measured. |
+| Phase 3 | Codex added FastAPI configuration, the health route, dependency pins, tests and Windows instructions. | All 22 tests passed. Checked health, documentation, schema and a missing route on local Uvicorn without credentials. No external integration was tested. |
