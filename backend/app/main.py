@@ -1,22 +1,34 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from .api.health import router as health_router
 from .core.config import Settings
+from .db.session import Database
 
 logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            await run_in_threadpool(app.state.database.dispose)
+
     api = FastAPI(
         title=settings.app_name,
-        description="Liveness and API documentation for Dellivery NDR Rescue.",
+        description="API liveness and PostgreSQL readiness for Dellivery NDR Rescue.",
         version=settings.app_version,
+        lifespan=lifespan,
         debug=False,
     )
+    api.state.database = Database(settings)
 
     # Catch route failures before the server can log exception text or request data.
     @api.middleware("http")

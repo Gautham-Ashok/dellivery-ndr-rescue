@@ -24,12 +24,17 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 3 adds a runnable FastAPI service with a liveness check, restricted
-CORS and API documentation.** It starts without database, TMS or OpenAI
+**Phase 4A adds PostgreSQL readiness, session handling and Alembic migration
+infrastructure.** Live Neon PostgreSQL connectivity was verified. Both direct
+psycopg and SQLAlchemy executed `SELECT 1` successfully, and
+`GET /health/ready` returned HTTP 200.
+
+FastAPI retains its liveness check, restricted CORS and API
+documentation. It starts without database, TMS or OpenAI
 credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. The database, chat, dashboard, model
+counts from the supplied files. Domain tables, chat, dashboard, model
 integration and evaluation endpoints are still planned.
 
 ## Technology stack
@@ -37,8 +42,8 @@ integration and evaluation endpoints are still planned.
 | Area | Technology | Status |
 | --- | --- | --- |
 | Runtime | Python 3.12 | Local environment verified |
-| API | FastAPI, Uvicorn and Pydantic Settings | Liveness and documentation implemented |
-| Storage | PostgreSQL and SQLAlchemy | Planned |
+| API | FastAPI, Uvicorn and Pydantic Settings | Liveness, readiness and documentation implemented |
+| Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Connection layer and migration tooling implemented |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
 | Integrations | HTTPX and OpenAI API | External calls planned |
 | Tests | unittest, pytest and HTTPX via TestClient | Analysis and API tests implemented |
@@ -75,6 +80,9 @@ Access logging is disabled to keep client addresses and query strings out of log
 
 - [Health](http://127.0.0.1:8000/health) reports that the API can respond.
   It does not check PostgreSQL, TMS or OpenAI.
+- [Readiness](http://127.0.0.1:8000/health/ready) runs a read-only PostgreSQL
+  probe. A 200 means the query succeeded. Missing settings, authentication
+  failures and database outages produce the same 503 response.
 - [Swagger UI](http://127.0.0.1:8000/docs) and [ReDoc](http://127.0.0.1:8000/redoc)
   display the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
 
@@ -90,6 +98,68 @@ backend\.venv\Scripts\python.exe -m pytest backend/tests -q
 Press Ctrl+C in the server window to stop Uvicorn. The pinned Starlette
 version warns that TestClient support for HTTPX is deprecated. Recheck
 transport compatibility before upgrading.
+
+## PostgreSQL setup and checks on Windows
+
+Use the installation and startup commands above from the repository root.
+The only database setting is `DATABASE_URL`. For a new setup, copy the
+direct PostgreSQL URI from your provider into that entry in the private
+root `.env` using a local editor. Keep the provider's encoded characters
+and TLS options intact. Never put the URI in shell history, Git or Alembic
+configuration. Restart Uvicorn after changing local settings. No TMS or
+OpenAI credentials are needed.
+
+SQLAlchemy selects the synchronous psycopg driver using a parsed URL.
+The first database request initializes one pool per application instance.
+Each pool retains up to two connections and permits one additional connection
+under load. Checkout waits up to five seconds. The default connection
+timeout is five seconds. A positive provider timeout takes precedence.
+The pool checks reused connections before handing them out.
+
+Each request gets its own session. Future writes must explicitly commit
+their transaction. Exceptions trigger rollback and the session always closes.
+Application shutdown releases the pool. No tables are created at startup.
+
+In a second PowerShell window, check the running API. The readiness command
+contacts the configured database. A 503 is expected without working credentials.
+
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:8000/health
+curl.exe -i http://127.0.0.1:8000/health/ready
+```
+
+Readiness checks only `SELECT 1`. It cannot confirm that tables exist or
+that the database role can run migrations. If the check fails, privately
+verify the active provider credentials, process overrides and network access.
+Keep raw errors and connection information out of logs and issue reports.
+
+Run the database tests from the repository root with the server stopped or
+running. They use synthetic configuration and mocks, with no live database.
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_database.py -q
+```
+
+### Alembic
+
+Run Alembic from `backend/`. These checks inspect the revision directory and
+generate an offline SQL preview without connecting to PostgreSQL.
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -m alembic heads
+.\.venv\Scripts\python.exe -m alembic upgrade head --sql
+Pop-Location
+```
+
+Phase 4A has no revisions, so an empty heads list is expected. The online
+environment uses the same settings and engine factory as FastAPI. Offline
+mode needs only the PostgreSQL dialect. Future mapped classes should inherit
+from `Base` and be imported in `backend/app/models/__init__.py` so that
+Alembic sees their metadata. When schema work is authorized, use
+`revision --autogenerate`, review the proposed SQL and track revision files
+in `backend/alembic/versions/` before applying reviewed changes with
+`upgrade head`. Avoid automatic schema creation in application code.
 
 ## Reproduce the pilot analysis on Windows
 
@@ -123,6 +193,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 1** — Establish the project layout, local Python environment and privacy safeguards.
 - **Phase 2** — Document discovery and reproduce the pilot analysis with tests.
 - **Phase 3** — Add the FastAPI foundation, typed configuration and liveness tests.
+- **Phase 4A** — Add PostgreSQL readiness, reusable sessions and Alembic infrastructure.
 - **Planned** — Verify endpoint contracts and clarify reminder and handoff timing
   before defining the API and storage model.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
@@ -138,3 +209,5 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 1 follow-up | Codex reviewed the pilot documents, inspected both JSONL schemas locally and documented `PILOT_DATA_DIR`. | Counts matched the pilot README (2,000 events and 300 sample conversations). These are dataset sizes, not performance results. |
 | Phase 2 | Codex drafted the discovery note, wrote the local analysis script and synthetic tests, and generated the report. | Ran the analysis and 10 tests. Proposed metrics still need client review. No live outcomes were measured. |
 | Phase 3 | Codex added FastAPI configuration, the health route, dependency pins, tests and Windows instructions. | All 22 tests passed. Checked health, documentation, schema and a missing route on local Uvicorn without credentials. No external integration was tested. |
+| Phase 4A | Codex implemented PostgreSQL sessions, readiness, Alembic setup and offline tests. | 33 tests and the offline Alembic checks passed. No migrations were applied. |
+| Phase 4A verification | Codex repeated the live Neon checks after the developer refreshed the local database connection configuration. | The earlier authentication failure was resolved. The exact cause was not established. Direct psycopg and SQLAlchemy each ran `SELECT 1` successfully. `GET /health/ready` returned HTTP 200. |

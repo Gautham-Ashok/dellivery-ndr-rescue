@@ -4,6 +4,14 @@ pydantic==2.14.4
 pydantic-settings==2.16.4
 uvicorn==0.58.0
 
+# Synchronous PostgreSQL and migrations
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+alembic==1.20.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+tzdata==2026.6 ; sys_platform == "win32"
+
 # Runtime dependencies tested on Python 3.12
 annotated-doc==0.0.7
 annotated-types==0.8.0
