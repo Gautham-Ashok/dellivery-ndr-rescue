@@ -27,21 +27,27 @@ def require(condition):
         raise RuntimeError("Verification incomplete")
 
 
-def isolated_sessions(engine):
-    # No fallback to application tables, even after a pool reconnect.
+def create_verification_schema(conn):
     schema = "ndr_verify_" + uuid4().hex
     config = Config(str(Path(__file__).resolve().parents[1] / "backend/alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("ad50850ad985")
+    revisions = ScriptDirectory.from_config(config).walk_revisions()
 
     def scope(conn):
         conn.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
         require(conn.exec_driver_sql("SELECT current_schemas(false)").scalar_one() == [schema])
 
-    with engine.begin() as conn:
-        conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
-        scope(conn)
-        with Operations.context(MigrationContext.configure(conn)):
+    conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    scope(conn)
+    with Operations.context(MigrationContext.configure(conn)):
+        for revision in reversed(list(revisions)):
             revision.module.upgrade()
+    return scope
+
+
+def isolated_sessions(engine):
+    # No fallback to application tables, even after a pool reconnect.
+    with engine.begin() as conn:
+        scope = create_verification_schema(conn)
     event.listen(engine, "begin", scope)
     print("Isolated verification schema committed")
     return sessionmaker(engine)

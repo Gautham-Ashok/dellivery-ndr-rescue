@@ -19,6 +19,7 @@ import httpx
 from pydantic import SecretStr
 
 from ...core.config import Settings
+from ...core.identity import tenant_code
 from .exceptions import (
     AuthenticationError, ConfigurationError, InvalidRequestError, InvalidResponseError,
     NotFoundError, PaginationError, RateLimitError, ServiceError, TransportError, UncertainWrite,
@@ -79,6 +80,7 @@ class TMSClient:
         self, *, api_key: str | SecretStr | None | _UseSettings = _DEFAULT,
         settings: Settings | None = None, transport: httpx.BaseTransport | None = None,
         limiter: RateLimiter = shared_limiter, wall_time=time.time, jitter=random.random,
+        background: bool = False,
     ):
         config = settings or Settings()
         if config.tms_base_url not in (ORIGIN, ORIGIN + "/"):
@@ -91,6 +93,10 @@ class TMSClient:
             raise ConfigurationError()
 
         self._token = sha256(key.encode()).digest()
+        self._background = background
+        # Legacy direct-client checks can run without Phase 5C configuration.
+        self._tenant_code = (tenant_code(config, key) if config.identity_hmac_key
+                             else "tms:" + self._token.hex())
         self._limiter = limiter
         self._wall_time = wall_time
         self._jitter = jitter
@@ -112,7 +118,7 @@ class TMSClient:
 
     @property
     def tenant_code(self) -> str:
-        return "tms:" + self._token.hex()
+        return self._tenant_code
 
     def _attempt(self, path, params, deadline, *, body_bytes=None, key=None):
         headers = {}
@@ -156,7 +162,7 @@ class TMSClient:
             raise TransportError()
         deadline = self._limiter.clock() + BUDGET
         for attempt in range(MAX_ATTEMPTS):
-            self._limiter.acquire(self._token, deadline)
+            self._limiter.acquire(self._token, deadline, background=self._background)
             retry_header = None
             try:
                 code, retry_header, body = self._attempt(path, params, deadline)
@@ -238,7 +244,7 @@ class TMSClient:
         uncertain = False
         for attempt in range(MAX_ATTEMPTS):
             try:
-                self._limiter.acquire(self._token, deadline)
+                self._limiter.acquire(self._token, deadline, background=self._background)
             except RateLimitError:
                 if uncertain:
                     raise UncertainWrite() from None
@@ -305,7 +311,7 @@ class TMSClient:
             raise InvalidResponseError()
         return result
 
-    def iter_ndr_events(self, status="open") -> Iterator[NDREvent]:
+    def iter_ndr_pages(self, status="open") -> Iterator[NDRPage]:
         seen = set()
         page = 1
         while page is not None:
@@ -313,8 +319,12 @@ class TMSClient:
                 raise PaginationError()
             seen.add(page)
             result = self.list_ndr_events(status, page)
-            yield from result.data
+            yield result
             page = result.next_page
+
+    def iter_ndr_events(self, status="open") -> Iterator[NDREvent]:
+        for page in self.iter_ndr_pages(status):
+            yield from page.data
 
     def get_ndr_by_awb(self, awb: str) -> NDREvent:
         _validate_awb(awb)

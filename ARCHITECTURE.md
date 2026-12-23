@@ -1,12 +1,69 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 5B boundary
+## Phase 5C boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
 Alembic revision `ad50850ad985` creates nine domain tables. Readiness is the only FastAPI route that queries PostgreSQL. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
-Trusted services can now persist and execute TMS writes. No public write route, background worker, intake, chat, human controls or evaluation endpoints run.
+Trusted services can ingest NDRs and execute confirmed writes. Polling and recovery are opt-in. No public intake, write, chat, human control or evaluation routes run.
+
+## Intake and recovery
+
+Revision `271daec570ac` adds encrypted credential and expiry fields to tenants,
+a shipment fingerprint and a review flag on operations. It leaves the existing
+nine tables and confirmation immutability trigger in place.
+
+1. Resolve the explicitly supplied credential or, only if omitted, the
+   development credential. The TMS client validates the AWB and selects a
+   matching open event. Check shipment identity, brand, payment mode and
+   remote suppression. Failed authentication cannot create a tenant.
+2. Compute a versioned HMAC-SHA256 tenant code and a separately prefixed
+   HMAC over the tenant code and normalized Indian phone. Missing or invalid
+   phones withhold contact eligibility. The limiter still uses its private
+   digest. Legacy direct-client probes without an identity key cannot ingest.
+   Old digest-based tenant records require explicit migration before reuse.
+3. Insert the tenant on conflict do nothing and lock it for the short local
+   transaction. Reuse a shipment by tenant and AWB, an event by tenant and
+   external ID, and a conversation by event. Reject conflicting associations.
+   Distinct attempts have separate conversations. Duplicate intake preserves
+   ownership and completed state. Remote STOP creates local suppression
+   when a fingerprint exists. No contact, reminder or message is implied.
+4. Resolve exact tenant and brand settings for tone, allowed actions,
+   languages and optional reminder delay. Unknown brands get neutral tone,
+   English, Hindi and Tamil, STOP only and no reminder. Policy filters unknown
+   action codes and always includes STOP. Future orchestration must enforce
+   the returned policy before proposing actions. Confirmation, encryption
+   and idempotency remain independent service checks.
+
+The application finishes HTTP reads before opening its intake transaction.
+The opt-in verifier alone wraps the whole exercise in a rollback-only
+transaction with a private search path, fresh schema and savepoints.
+
+### Single-process workers
+
+FastAPI lifespan starts only enabled threads. Each waits for its configured
+interval, skips overlapping cycles and checks shutdown between items. Shutdown
+waits for in-flight calls before disposing the database pool. Each background
+HTTP attempt, including retries, is refused once the shared rolling window
+contains 20 starts, leaving ten slots for interactive traffic.
+
+Polling follows the development feed one page at a time. It compares IDs with
+initialized events in one query and holds at most a page of typed records in
+memory. Only new records need detail reads because the feed lacks the current
+opt-out flag. Process a bounded batch per tick. Restart discards the queue
+and resumes from page one. Changing pagination can delay discovery until a
+later sweep. Polling skips known cases and does not refresh their STOP flags.
+Recheck remote eligibility before future outreach.
+
+Recovery selects due pending operations, expired leases and unresolved
+reconciliation cases. It opens each credential in the correct conversation
+context and delegates to the existing claim and dispatch logic. Never retry
+definitive rejections. Deferred claims back off for 1, 2, 4 and 8 minutes.
+Five total claims, unavailable protected material or inconclusive recovery
+require human review. Review flags block automatic dispatch. Reconciliation
+reads cannot reconstruct missing pre-write evidence after restart. Operators
+must investigate before clearing a flag. There is no review UI yet.
 
 ## Read-only TMS client
 
@@ -219,7 +276,7 @@ The tenant and shipment IDs on an NDR must match a single shipment row. The same
 
 These composite foreign keys require extra unique indexes on the referenced columns. They prevent mixing valid IDs from unrelated records. All foreign keys restrict deletion of referenced parents. History is protected from cascading deletion, but the schema does not prohibit direct deletion by a privileged role.
 
-A shipment may arrive before its brand has a configuration. The future application will look up policy by tenant and brand. Tenant codes and brand names must be canonicalized at intake. The schema enforces reference consistency. Authentication, tenant-filtered reads and write authorization remain application responsibilities. There is no row-level security policy yet.
+The schema enforces reference consistency. Authentication, tenant-filtered reads and write authorization remain application responsibilities. There is no row-level security policy yet.
 
 ## State and retries
 
@@ -227,7 +284,7 @@ SQLAlchemy version checks detect stale ORM updates. Bulk SQL must check the vers
 
 A unique pair of conversation ID and confirmation ID prevents processing the same decision twice. A later confirmation can authorize another operation. Store a globally unique idempotency UUID once and reuse it on every TMS retry. A PostgreSQL trigger rejects changes to the original identity, action, protected payload and key. Status and attempt count can change.
 
-A future worker must call the durable service. Local uniqueness alone cannot guarantee remote execution exactly once.
+The recovery worker calls the durable service. Remote deduplication still depends on the TMS honoring the original key.
 
 Human takeover will set the owner to human and record handoff time. The partial reminder index covers outstanding reminders on unresolved, agent-owned conversations. Workers must recheck ownership, STOP, customer replies, due time and sent time under concurrency control before sending one reminder. Escalation timing still needs agreement. STOP must suppress contact immediately even while TMS synchronization is pending.
 
@@ -235,8 +292,8 @@ PostgreSQL stores timezone-aware instants. The ORM rejects naive timestamps and 
 
 ## Privacy boundary
 
-- Never persist TMS API keys in tenant rows. Future server-side authorization will resolve an opaque tenant code to credentials in a managed secret store.
-- Before accepting real opt-outs, use a vetted keyed fingerprint service with a protected, tenant-scoped secret and normalized identity. Use the same service for outreach checks. The database validates 32 bytes and uniqueness only. A bare phone hash is unacceptable.
+- Fernet binds credential ciphertext to the tenant code. `IdentityService.for_conversation` joins the conversation through its shipment to the tenant, checks expiry, decrypts and recomputes the HMAC. Recovery additionally checks the expected tenant. A conversation ID alone does not authenticate an external caller. Retention defaults to 24 hours from intake. Reads fail after expiry and subsequent intake or worker maintenance removes expired ciphertext.
+- Keep the identity HMAC key separate from the payload key. A change requires a migration plan for both tenant and suppression records.
 - Fernet protects pending and confirmed payloads. The encrypted context binds tenant, shipment, AWB, conversation, confirmation and action. Confirmed snapshots also bind the idempotency key. Keep `PAYLOAD_ENCRYPTION_KEY` stable across restarts and separate from the database. Missing or invalid keys block protected persistence. See [secure setup](README.md#phase-5b-write-back-setup). Key rotation and retention policies are future work.
 - Store masked messages and templated summaries only. Token counts, operation errors and timeline metadata have dedicated fields. Do not copy raw messages, courier remarks, phone numbers, full addresses or TMS payloads into text, metadata, logs or prompts.
-- Fingerprint generation and redaction remain pending. Do not ingest real customer data in this phase. Treat AWBs, city and external identifiers as restricted operational data.
+- `privacy.extract_address` returns local secret-wrapped candidates from labeled text. It cannot reliably parse arbitrary multilingual addresses. Validate and confirm separately. `redact` emits category markers or withheld text for display, a constant timeline summary and only allowlisted canonical tokens for possible future model input. Unknown text has no model representation. Neither helper calls AI. Never serialize extracted values into unprotected fields. Treat AWBs and external IDs as restricted operational data.

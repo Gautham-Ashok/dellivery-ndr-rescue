@@ -82,6 +82,8 @@ class OperationService:
                 f"{case.conversation_id}/{awb}/{confirmation}/{action}")
 
     def _validate_shipment(self, db, parcel, request):
+        if self._suppressed(db, parcel):
+            raise InvalidRequestError()
         if isinstance(request, Prepaid) and parcel.payment_mode != "COD":
             raise InvalidRequestError()
         if db.scalar(select(Operation.id).where(
@@ -89,6 +91,10 @@ class OperationService:
             Operation.status.in_(("pending", "processing", "pending_reconciliation")),
         )):
             raise InvalidRequestError()
+
+    def _suppressed(self, db, parcel):
+        return parcel.customer_fingerprint and db.scalar(select(OptOut.id).filter_by(
+            tenant_id=parcel.tenant_id, customer_fingerprint=parcel.customer_fingerprint))
 
     def propose(self, case: Case, request: Write) -> UUID:
         """Save exactly the proposal that a trusted caller will present to the customer."""
@@ -196,10 +202,12 @@ class OperationService:
     def stop(self, case: Case, fingerprint: bytes) -> UUID:
         """Commit suppression first. The caller supplies a trusted protected identity."""
         with self._transaction() as db:
-            chat, parcel = self._case(db, case)
             self._check_identity(db, case.tenant_id, fingerprint)
             # Serialize STOP for the same tenant even across different shipments.
             db.scalar(select(Tenant.id).where(Tenant.id == case.tenant_id).with_for_update())
+            chat, parcel = self._case(db, case)
+            if parcel.customer_fingerprint and parcel.customer_fingerprint != fingerprint:
+                raise OperationError("invalid_identity")
             record = db.scalar(select(OptOut).filter_by(
                 tenant_id=case.tenant_id, customer_fingerprint=fingerprint))
             if record is None:
@@ -238,12 +246,12 @@ class OperationService:
         return self._read(context + "/" + str(op.idempotency_key),
                           op.action_type, op.confirmed_payload_ciphertext)
 
-    def execute(self, case: Case, operation_id: UUID) -> str:
+    def execute(self, case: Case, operation_id: UUID, *, recovering=False) -> str:
         """Claim by row lock. The attempt number fences workers with expired leases."""
         with self._transaction() as db:
             chat, parcel = self._case(db, case)
             op = self._operation(db, case, operation_id)
-            if op.status in ("succeeded", "failed"):
+            if op.status in ("succeeded", "failed") or op.review_required:
                 return op.status
             now = self.clock()
             if db.scalar(select(Operation.id).where(
@@ -251,13 +259,18 @@ class OperationService:
             )):
                 return op.status
             previous = op.status
+            if recovering and op.attempt_count >= 5:
+                op.review_required = True
+                self._event(db, case, "human_review_required", op)
+                return op.status
             awb, key = parcel.awb, op.idempotency_key
             request = self._snapshot(case, awb, op)
             if previous == "processing" and db.scalar(select(TimelineEvent.id).where(
                 TimelineEvent.operation_id == op.id, TimelineEvent.event_type == "outcome_uncertain"
             )):
                 previous = "pending_reconciliation"
-            if chat.resolution_outcome == "opt_out" and not isinstance(request, OptOutRequest):
+            if (not isinstance(request, OptOutRequest)
+                    and (chat.resolution_outcome == "opt_out" or self._suppressed(db, parcel))):
                 if previous == "pending":
                     op.status, op.error_category, op.completed_at = "failed", "validation", now
                     self._event(db, case, "validation_rejected", op)
@@ -267,6 +280,8 @@ class OperationService:
             op.attempt_count += 1
             generation = op.attempt_count
             op.next_retry_at = now + timedelta(minutes=6)
+            if recovering:
+                self._event(db, case, "recovery_attempted", op)
 
         def record(stage):
             with self._transaction() as db:
@@ -278,7 +293,8 @@ class OperationService:
                     if active_parcel.awb != awb:
                         raise InvalidRequestError()
                     if not isinstance(request, OptOutRequest):
-                        if active_chat.resolution_outcome == "opt_out" or active_chat.owner != "agent":
+                        if (active_chat.resolution_outcome == "opt_out" or active_chat.owner != "agent"
+                                or self._suppressed(db, active_parcel)):
                             raise InvalidRequestError()
                         validate_proposal(request, self.clock())
                 self._event(db, case, stage, current)
@@ -291,7 +307,16 @@ class OperationService:
             if op.status != "processing" or op.attempt_count != generation:
                 return op.status
             op.status, op.error_category = status, error
-            op.next_retry_at = self.clock() + timedelta(minutes=1) if status == "pending" else None
+            op.next_retry_at = None
+            if status == "pending" and not (recovering and generation >= 5):
+                op.next_retry_at = self.clock() + timedelta(minutes=2 ** min(generation - 1, 4))
+                self._event(db, case, "recovery_scheduled", op)
+            if recovering and status == "succeeded":
+                self._event(db, case, "recovery_successful", op)
+            if recovering and (status == "pending_reconciliation" or
+                               (status == "pending" and generation >= 5)):
+                op.review_required = True
+                stage = "human_review_required"
             if status in ("succeeded", "failed"):
                 op.completed_at = self.clock()
             if isinstance(request, OptOutRequest):
@@ -320,9 +345,12 @@ class OperationService:
                     return "failed", "validation", "write_rejected"
                 error = "rate_limit" if isinstance(exc, RateLimitError) else "network"
                 return "pending", error, "retry_scheduled"
-            if previous == "pending":
-                if before.opted_out and not isinstance(request, OptOutRequest):
+            if before.opted_out and not isinstance(request, OptOutRequest):
+                if previous == "pending":
                     return "failed", "validation", "validation_rejected"
+                record("outcome_uncertain")
+                return "pending_reconciliation", "unknown", "human_review_required"
+            if previous == "pending":
                 if isinstance(request, Prepaid) and before.payment_mode != "COD":
                     return "failed", "validation", "validation_rejected"
             try:

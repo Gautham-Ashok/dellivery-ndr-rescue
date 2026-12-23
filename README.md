@@ -24,11 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 5B adds confirmed TMS writes and durable operation execution.**
+**Phase 5C adds on-demand NDR intake, protected identities and optional workers.**
 The synchronous client supports reattempts, address changes, prepaid link
 requests, returns and opt-outs. The service is callable by trusted backend
-code. No public write endpoint, startup polling, worker, ingestion or chat
-agent runs. Phase 5A's read methods remain available.
+code. Polling and recovery are disabled by default. No public intake,
+evaluation or write routes, conversation agent or frontend are implemented.
 
 Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
@@ -150,6 +150,55 @@ See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
 
+## Phase 5C intake and recovery
+
+From the repository root, keep the existing payload encryption key. Set up
+the separate identity key once if absent. The utility requires an ignored,
+untracked local `.env` and refuses to replace a configured key. Close other
+editors of the file first. Restart running processes after setup.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.setup_payload_key --generate-identity
+Push-Location backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+Pop-Location
+backend\.venv\Scripts\python.exe -m scripts.verify_ingestion --live
+```
+
+The verifier requires `DATABASE_URL`, `TMS_API_KEY`, `IDENTITY_HMAC_KEY`,
+`PAYLOAD_ENCRYPTION_KEY` and schema creation permission. It reads one open
+sandbox case twice, checks tenant ownership, record counts and sensitive
+fields, then rolls back the isolated schema. It sends no messages or TMS writes.
+The real intake check is pending local identity key setup.
+
+Trusted synchronous code can use `IngestionService(database.session_factory(),
+settings).ingest_by_awb(awb, tms_api_key)`. Only omission selects the development
+key. The service checks both TMS records, stores the encrypted credential,
+resolves the brand policy, checks STOP and initializes or returns the conversation.
+No message or contact timestamp is created. Treat initial contact eligibility as
+a hint. Recheck suppression, ownership and message state before any future send.
+
+Keep both secrets stable and separate. Credentials expire 24 hours after
+last validated intake by default (`CREDENTIAL_RETENTION_HOURS`, 1–720).
+Expiry blocks retrieval immediately. Intake and background cycles clear
+expired ciphertext. An idle deployment can retain inaccessible expired rows
+until the next cycle. Do not rotate identity keys without migrating tenant and
+STOP identities. See [architecture](ARCHITECTURE.md#intake-and-recovery).
+
+For a **persistent** manual batch, use the command below only when authorized
+to save sandbox records in the configured application schema.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.ingest_batch --live
+```
+
+Use a single Uvicorn worker. `POLLING_ENABLED` and `RECOVERY_ENABLED` default
+to false. Polling uses only the development tenant. The default
+`POLL_INTERVAL_SECONDS` is 300 and `POLL_BATCH_SIZE` is 5. Recovery can
+**execute real confirmed writes** using stored credentials. Its defaults
+are `RECOVERY_INTERVAL_SECONDS=60` and `RECOVERY_BATCH_SIZE=5`. Both batches
+are limited to 20. Neither job sends chat messages.
+
 ## Phase 5B write-back setup
 
 Install the updated development requirements first. Keep the same
@@ -174,7 +223,7 @@ action, call `confirm` and pass its committed UUID to `execute`. For STOP,
 call `stop` with an already protected customer identity before attempting
 remote synchronization. Check `suppressed` before any future outreach.
 Read the [operation lifecycle](ARCHITECTURE.md#durable-write-lifecycle)
-before implementing a worker.
+before enabling recovery.
 
 Run the synthetic write tests without contacting the sandbox.
 
@@ -359,10 +408,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 4B** — Model tenant-scoped delivery recovery and apply the initial schema.
 - **Phase 5A** — Read and validate sandbox responses with bounded retries and pagination.
 - **Phase 5B** — Implement confirmed, idempotent TMS writes and reconciliation.
-- **Planned** — Verify endpoint contracts, clarify reminder and handoff timing
-  and implement privacy protections before customer intake.
-- **Planned** — Implement NDR intake, conversation handling, confirmation and
-  TMS updates in small increments with tests for each business rule.
+- **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
+- **Planned** — Verify evaluation contracts and clarify reminder and handoff timing.
 - **Planned** — Build the chat and dashboard, then verify the complete workflow
   and required evaluation contracts.
 
@@ -380,3 +427,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 5A | Codex reviewed the official TMS documentation and live field types, implemented the synchronous read client, and wrote synthetic tests and an opt-in verifier. | 95 offline tests and 22 rollback-only PostgreSQL tests passed. A limited sandbox run checked two pages, both AWB reads and two pincodes. Both health routes returned 200. No TMS writes or ingestion occurred. |
 | Phase 5B | Codex inspected synthetic write responses, added typed POSTs, encrypted operation snapshots, STOP suppression, recovery and tests. | 169 tests passed. The opt-in direct client check verified five actions on fresh fictional shipments and one reattempt event after replay. The durable service used synthetic keys and a mocked TMS. The local encryption key was unset. No migration was needed. |
 | Phase 5B follow-up | After the developer configured encryption, Codex verified a durable Neon and sandbox reschedule, blocked writes after failed shipment lookups and updated live pagination checks. | 178 tests passed including PostgreSQL tests. Replay retained one operation and one booking. Both health checks returned 200. The read-only sample covered 100 distinct events from a reported 2,006. |
+| Phase 5C | Codex implemented tenant and customer HMACs, credential retention, local privacy controls, AWB ingestion, optional polling and durable recovery. | Applied the additive Neon migration. 218 tests passed, including the isolated verifier with synthetic TMS responses. Both health checks returned 200. Live sandbox intake awaits identity key setup. No messages or sandbox writes were sent. |

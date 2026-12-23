@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Numeric, String, UniqueConstraint,
-    text,
+    text, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -124,6 +124,7 @@ class Operation(Timestamps, Base):
     confirmed_payload_ciphertext: Mapped[bytes | None]
     status: Mapped[str] = mapped_column(String(32), server_default="pending")
     attempt_count: Mapped[int] = mapped_column(server_default="0")
+    review_required: Mapped[bool] = mapped_column(server_default=false())
     next_retry_at: Mapped[Timestamp | None]
     error_category: Mapped[str | None] = mapped_column(String(32))
     completed_at: Mapped[Timestamp | None]

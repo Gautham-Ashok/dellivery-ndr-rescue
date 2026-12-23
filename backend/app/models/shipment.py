@@ -37,6 +37,7 @@ class Shipment(Timestamps, Base):
     status: Mapped[str] = mapped_column(String(24), server_default="open")
     preferred_language: Mapped[str | None] = mapped_column(String(16))
     city: Mapped[str | None] = mapped_column(String(100))
+    customer_fingerprint: Mapped[bytes | None]
     events: Mapped[list["NDREvent"]] = relationship(
         back_populates="shipment", passive_deletes="all", order_by="NDREvent.attempt_no"
     )

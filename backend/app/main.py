@@ -9,6 +9,8 @@ from starlette.concurrency import run_in_threadpool
 from .api.health import router as health_router
 from .core.config import Settings
 from .db.session import Database
+from .services.ingestion import IngestionService
+from .services.workers import Workers
 
 logger = logging.getLogger(__name__)
 
@@ -16,9 +18,16 @@ logger = logging.getLogger(__name__)
 def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        workers = None
         try:
+            if settings.polling_enabled or settings.recovery_enabled:
+                sessions = app.state.database.session_factory()
+                workers = Workers(IngestionService(sessions, settings))
+                workers.start()
             yield
         finally:
+            if workers:
+                await run_in_threadpool(workers.close)
             await run_in_threadpool(app.state.database.dispose)
 
     api = FastAPI(

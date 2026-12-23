@@ -22,7 +22,7 @@ class WireModel(BaseModel):
 
 class Customer(WireModel):
     name: SecretStr
-    phone: SecretStr
+    phone: SecretStr | None = None
     preferred_language: str | None = None
 
 

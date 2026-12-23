@@ -1,11 +1,11 @@
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db.base import Base
-from .common import PrimaryKey, Timestamps
+from .common import PrimaryKey, Timestamp, Timestamps
 
 
 class Tenant(Timestamps, Base):
@@ -14,6 +14,8 @@ class Tenant(Timestamps, Base):
     id: Mapped[PrimaryKey]
     tenant_code: Mapped[str] = mapped_column(String(80), unique=True)
     display_name: Mapped[str | None] = mapped_column(String(120))
+    credential_ciphertext: Mapped[bytes | None]
+    credential_expires_at: Mapped[Timestamp | None] = mapped_column(index=True)
     brands: Mapped[list["BrandConfig"]] = relationship(passive_deletes="all")
 
 
@@ -28,6 +30,6 @@ class BrandConfig(Timestamps, Base):
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id", ondelete="RESTRICT"))
     brand: Mapped[str] = mapped_column(String(120))
     tone: Mapped[str] = mapped_column(String(40))
-    allowed_actions: Mapped[list[str]] = mapped_column(ARRAY(String(40)))
-    supported_languages: Mapped[list[str]] = mapped_column(ARRAY(String(16)))
+    allowed_actions: Mapped[list[str]] = mapped_column(ARRAY(String(40)).with_variant(JSON, "sqlite"))
+    supported_languages: Mapped[list[str]] = mapped_column(ARRAY(String(16)).with_variant(JSON, "sqlite"))
     reminder_delay_minutes: Mapped[int | None]

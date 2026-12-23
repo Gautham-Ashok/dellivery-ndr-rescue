@@ -22,7 +22,12 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.astimezone(UTC)
 
     def process_result_value(self, value, dialect):
-        return None if value is None else value.astimezone(UTC)
+        if value is None:
+            return None
+        # SQLite drops the offset on our already normalized UTC test values.
+        if value.tzinfo is None and dialect.name == "sqlite":
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 PrimaryKey = Annotated[UUID, mapped_column(primary_key=True, default=uuid4)]

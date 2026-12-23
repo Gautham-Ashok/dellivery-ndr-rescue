@@ -56,13 +56,16 @@ class Database:
         self._engine: Engine | None = None
         self._factory: sessionmaker[Session] | None = None
 
-    def new_session(self) -> Session:
+    def session_factory(self) -> sessionmaker[Session]:
         # Concurrent first requests must not create competing pools.
         with self._lock:
             if self._factory is None:
                 self._engine = build_engine(self._settings)
                 self._factory = sessionmaker(bind=self._engine)
-            return self._factory()
+        return self._factory
+
+    def new_session(self) -> Session:
+        return self.session_factory()()
 
     @contextmanager
     def session(self) -> Iterator[Session]:

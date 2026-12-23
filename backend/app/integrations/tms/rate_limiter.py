@@ -22,7 +22,7 @@ class RateLimiter:
                 self._blocked_until.get(key, 0), self.clock() + seconds
             )
 
-    def acquire(self, key: bytes, deadline: float) -> None:
+    def acquire(self, key: bytes, deadline: float, *, background=False) -> None:
         while True:
             with self._lock:
                 now = self.clock()
@@ -38,6 +38,8 @@ class RateLimiter:
                 while starts and starts[0] <= cutoff:
                     starts.popleft()
                 allowed_at = self._blocked_until.get(key, now)
+                if background and len(starts) >= 20:
+                    raise RateLimitError()
                 if len(starts) >= 30:
                     allowed_at = max(allowed_at, starts[0] + 60)
                 if allowed_at >= deadline:
