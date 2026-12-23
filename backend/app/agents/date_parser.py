@@ -63,8 +63,8 @@ def parse(text, now):
         for month in range(1, 13):
             name = month_name[month].lower()
             label = rf"(?:{name}|{name[:3]})"
-            match = re.search(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)? {label}|{label} (\d{{1,2}}))(?:,? (\d{{4}}))?\b", text)
-            if match:
+            expression = rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)? {label}|{label} (\d{{1,2}}))(?:,? (\d{{4}}))?\b"
+            for match in re.finditer(expression, text):
                 dates.add(date(int(match[3] or today.year), month, int(match[1] or match[2])))
     except (ValueError, OverflowError):
         return "invalid", None

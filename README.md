@@ -24,11 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 6A adds deterministic multilingual chat and one-reminder handoff.**
+**Phase 7 adds the two opt-in competition evaluation endpoints.**
 The synchronous client supports reattempts, address changes, prepaid link
 requests, returns and opt-outs. The service is callable by trusted backend
-code. Polling, recovery and reminders are disabled by default. Public intake,
-evaluation and write routes and the frontend are still planned.
+code. Evaluation, polling, recovery and reminders are disabled by default.
+The evaluation endpoints use deterministic multilingual chat without OpenAI.
 
 Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
@@ -45,15 +45,14 @@ documentation. It starts without database, TMS or OpenAI
 credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. Chat UI, dashboard, model
-integration and evaluation endpoints are still planned.
+counts from the supplied files. Chat UI, dashboard and model integration are still planned.
 
 ## Technology stack
 
 | Area | Technology | Status |
 | --- | --- | --- |
 | Runtime | Python 3.12 | Local environment verified |
-| API | FastAPI, Uvicorn and Pydantic Settings | Liveness, readiness and documentation implemented |
+| API | FastAPI, Uvicorn and Pydantic Settings | Health, documentation and opt-in evaluation endpoints |
 | Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
 | Integrations | HTTPX and Fernet | TMS reads and synthetic writes verified. OpenAI integration planned |
@@ -149,6 +148,83 @@ budget, with exponential backoff, jitter and server-directed delays.
 See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
+
+## Phase 7 competition evaluation
+
+Use a migrated database and stable `IDENTITY_HMAC_KEY` and
+`PAYLOAD_ENCRYPTION_KEY`. The start request supplies its own TMS key.
+Both routes are absent from routing and Swagger when `EVAL_ENABLED=false`.
+For local testing, use a dedicated PowerShell session at the repository root.
+
+```powershell
+$env:EVAL_ENABLED = "true"
+backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+```
+
+Visit [Swagger](http://127.0.0.1:8000/docs). After Ctrl+C, use
+`Remove-Item Env:EVAL_ENABLED` in that shell to clear the override.
+No login, cookies or additional authorization headers are required.
+Treat the returned ID like a secret. Anyone with it can send messages.
+Use HTTPS for deployment and redact URL paths, request bodies and response
+bodies from proxy and monitoring logs. Enable only during evaluation.
+
+### Exact HTTP contracts
+
+These examples are fictional. The start credential and ID below are placeholders.
+
+**POST `/api/eval/conversations`**
+
+```json
+{"awb":"fiction","tms_api_key":"synthetic-key"}
+```
+
+HTTP 200 for a new English conversation
+
+```json
+{"conversation_id":"<private-id>","messages":[{"text":"Demo · We missed you. When can we try delivery again?"}]}
+```
+
+**POST `/api/eval/conversations/{id}/messages`**
+
+Replace `{id}` with the entire returned string, including the signature.
+Send just the current turn. This example assumes 1 January 2026 in India.
+
+```json
+{"text":"Tomorrow evening"}
+```
+
+HTTP 200
+
+```json
+{"messages":[{"text":"Deliver on 2026-01-02 (evening)? Please confirm."}]}
+```
+
+An explicit confirmation goes to the same message URL. The handler waits
+for durable processing before reporting success. Replayed confirmations,
+STOP and human-owned turns can return `{"messages":[]}`. A repeated start
+returns the existing ID without a second greeting. When suppression prevents
+creation, HTTP 409 avoids inventing a conversation. See the
+[error and security rules](ARCHITECTURE.md#evaluation-api).
+
+### Verification
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_eval.py -q
+backend\.venv\Scripts\python.exe -m scripts.verify_eval --live
+```
+
+The first command uses synthetic HTTPX responses. The second **writes to
+the real sandbox** using the configured `TMS_API_KEY` and requires Neon
+schema creation permission. Stop other clients using that key first. Each
+run creates a fresh verification schema and requests two fictional NDRs.
+It checks a Hindi booking, replay and a separate STOP through temporary
+loopback Uvicorn. It never retries NDR creation. On incomplete runs inspect
+the aggregate result before creating more test cases. The schema and
+sandbox fixtures remain for audit. The script clears the verification
+tenant's encrypted credential copy on normal cleanup.
+
+Local HTTP verification passed. **The final deployed URL still requires
+verification** of routing, HTTPS, feature flags, timeouts and both contracts.
 
 ## Phase 6A conversations
 
@@ -457,7 +533,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
 - **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
 - **Planned Phase 6B** — Add optional model-assisted interpretation.
-- **Planned** — Verify evaluation contracts and clarify reminder and handoff timing.
+- **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
+- **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
 - **Planned** — Build the chat and dashboard, then verify the complete workflow
   and required evaluation contracts.
 
@@ -477,3 +554,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 5B follow-up | After the developer configured encryption, Codex verified a durable Neon and sandbox reschedule, blocked writes after failed shipment lookups and updated live pagination checks. | 178 tests passed including PostgreSQL tests. Replay retained one operation and one booking. Both health checks returned 200. The read-only sample covered 100 distinct events from a reported 2,006. |
 | Phase 5C | Codex implemented tenant and customer HMACs, credential retention, local privacy controls, AWB ingestion, optional polling and durable recovery. | Applied the additive Neon migration. 218 tests passed, including the isolated verifier with synthetic TMS responses. Both health checks returned 200. Live sandbox intake awaits identity key setup. No messages or sandbox writes were sent. |
 | Phase 6A | Codex reviewed the client references and aggregate patterns from 499 customer turns, built deterministic multilingual chat, protected drafts, confirmations, takeover and reminders, and recorded eight synthetic demos. | 280 tests passed including the rollback-only Neon chat test with a mock TMS. Both health routes returned 200. No live shipment changes or AI calls. The demos do not measure intent accuracy or delivery success. |
+| Phase 7 | Codex implemented both opt-in HTTP contracts, signed IDs, safe errors, contract tests and the isolated live verifier. | Real loopback HTTP against Neon and fresh sandbox fixtures verified a Hindi reschedule, one booking after replay and a separate STOP. After this run, additional ambiguous-date and remote-state guards were covered by synthetic tests. Full suite passed 330 tests. Final deployed URL verification remains pending. |

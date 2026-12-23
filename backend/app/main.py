@@ -38,6 +38,7 @@ def create_app(settings: Settings) -> FastAPI:
         debug=False,
     )
     api.state.database = Database(settings)
+    api.state.settings = settings
 
     # Catch route failures before the server can log exception text or request data.
     @api.middleware("http")
@@ -54,6 +55,9 @@ def create_app(settings: Settings) -> FastAPI:
         allow_methods=["GET"],
     )
     api.include_router(health_router)
+    if settings.eval_enabled:
+        from .api.eval import register
+        register(api)
     return api
 
 

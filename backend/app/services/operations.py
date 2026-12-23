@@ -357,12 +357,18 @@ class OperationService:
                     return "failed", "validation", "write_rejected"
                 error = "rate_limit" if isinstance(exc, RateLimitError) else "network"
                 return "pending", error, "retry_scheduled"
-            if before.opted_out and not isinstance(request, OptOutRequest):
+            # Shipment state may have changed while the customer was deciding.
+            closed = before.status.upper() in {"DELIVERED", "CLOSED", "RTO_CONFIRMED", "RETURNED"}
+            if (closed or before.opted_out) and not isinstance(request, OptOutRequest):
                 if previous == "pending":
                     return "failed", "validation", "validation_rejected"
                 record("outcome_uncertain")
                 return "pending_reconciliation", "unknown", "human_review_required"
             if previous == "pending":
+                if isinstance(request, Reattempt) and before.status.upper() == "REATTEMPT_SCHEDULED":
+                    # An existing booking cannot be attributed to this new confirmation.
+                    record("outcome_uncertain")
+                    return "pending_reconciliation", "conflict", "human_review_required"
                 if isinstance(request, Prepaid) and before.payment_mode != "COD":
                     return "failed", "validation", "validation_rejected"
             try:

@@ -1,12 +1,50 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 6A boundary
+## Phase 7 boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
 Alembic revision `ad50850ad985` creates nine domain tables. Readiness is the only FastAPI route that queries PostgreSQL. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
-Trusted services can ingest NDRs and execute confirmed writes. Polling and recovery are opt-in. No public intake, write, chat, human control or evaluation routes run.
+Trusted services can ingest NDRs and execute confirmed writes. Evaluation, polling, reminders and recovery are independently opt-in. There are no listing, credential or operator endpoints.
+
+## Evaluation API
+
+`create_app` registers the router only with `EVAL_ENABLED=true`. For
+[PowerShell startup, synthetic JSON and verification](README.md#phase-7-competition-evaluation)
+use a single worker. Synchronous handlers run in FastAPI's thread pool.
+
+| POST path | Required JSON | HTTP 200 JSON |
+| --- | --- | --- |
+| `/api/eval/conversations` | `{"awb":"fiction","tms_api_key":"synthetic-key"}` | `{"conversation_id":"<private-id>","messages":[{"text":"<greeting>"}]}` |
+| `/api/eval/conversations/{id}/messages` | `{"text":"Tomorrow morning"}` | `{"messages":[{"text":"<reply>"}]}` |
+
+The start handler delegates to on-demand ingestion and the orchestrator.
+The signed ID combines the conversation UUID with an HMAC in a dedicated
+evaluation domain. A bare database ID or altered signature cannot select
+another chat. The message handler checks the signature before passing the
+UUID to the orchestrator. The service resolves the tenant and decrypts its
+credential after restart. The key never travels in the message request.
+Only replies from this call are returned, including an empty list for silence.
+The ID is transferable. Protect it in transit and logs. There is no user login,
+per-user authorization or independent token expiry in this competition contract.
+
+Request models reject extra fields, malformed AWBs, invalid credentials and
+empty text. Limits are 100 AWB characters and 4,096 characters each for the
+key and message. Validation errors contain a fixed detail code. HTTP 422
+indicates bad input, 401 rejected TMS credentials, 404 an unknown shipment
+or conversation, 409 an unavailable conversation, 429 upstream throttling
+and 503 unavailable infrastructure. Existing conversations can instead
+return a localized failure or handoff on expired credentials or an uncertain
+write. STOP still suppresses locally. A configured gateway must allow enough
+time for bounded synchronous retries and reconciliation.
+
+The operation service rechecks the shipment before dispatch. A closed
+shipment blocks a new change. An existing schedule seen before the first
+booking attempt requires review. The original key survives lost replies.
+The live verifier uses only directly verified synthetic creation responses
+and a dedicated Neon search path. Loopback success does not verify the
+deployed URL, which must be checked separately before submission.
 
 ## Conversation engine
 
@@ -144,8 +182,8 @@ with explicit `--live` consent.
 
 The client accepts only the configured official HTTPS sandbox origin.
 Redirects and environment-derived proxies are disabled. A missing argument
-selects the development key from Settings. A future trusted evaluator adapter
-must pass its own server-side key explicitly, including when absent. Explicit
+selects the development key from Settings. The evaluation router always
+passes the supplied key explicitly and rejects missing fields. Explicit
 null, blank or malformed keys fail locally. A rejected key never switches to
 another tenant. Never accept the origin or authorization header from chat.
 
