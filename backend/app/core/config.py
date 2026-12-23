@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     poll_interval_seconds: int = Field(300, ge=30)
     poll_batch_size: int = Field(5, ge=1, le=20)
     recovery_enabled: bool = False
+    reminders_enabled: bool = False
     recovery_interval_seconds: int = Field(60, ge=10)
     recovery_batch_size: int = Field(5, ge=1, le=20)
     openai_api_key: SecretStr | None = None

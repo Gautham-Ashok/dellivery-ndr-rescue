@@ -43,7 +43,12 @@ class OperationService:
         self.clock = clock
 
     @contextmanager
-    def _transaction(self):
+    def _transaction(self, existing=None):
+        # Proposal and confirmation can share a transaction with the chat turn.
+        # Dispatch always owns its transactions and runs after the turn commits.
+        if existing is not None:
+            yield existing
+            return
         try:
             with self.sessions() as db, db.begin():
                 yield db
@@ -96,12 +101,12 @@ class OperationService:
         return parcel.customer_fingerprint and db.scalar(select(OptOut.id).filter_by(
             tenant_id=parcel.tenant_id, customer_fingerprint=parcel.customer_fingerprint))
 
-    def propose(self, case: Case, request: Write) -> UUID:
+    def propose(self, case: Case, request: Write, *, transaction=None) -> UUID:
         """Save exactly the proposal that a trusted caller will present to the customer."""
         if isinstance(request, OptOutRequest):
             raise OperationError("use_stop")
         confirmation = uuid4()
-        with self._transaction() as db:
+        with self._transaction(transaction) as db:
             chat, parcel = self._case(db, case)
             if chat.owner != "agent" or chat.state in ("handed_off", "resolved"):
                 raise OperationError("inactive_conversation")
@@ -150,11 +155,12 @@ class OperationService:
         self._event(db, case, "operation_created", op)
         return op.id
 
-    def confirm(self, case: Case, confirmation: UUID, request: Write, *, confirmed: bool) -> UUID:
+    def confirm(self, case: Case, confirmation: UUID, request: Write, *, confirmed: bool,
+                transaction=None) -> UUID:
         """Return only after the unique operation and its encrypted snapshot commit."""
         if isinstance(request, OptOutRequest):
             raise OperationError("use_stop")
-        with self._transaction() as db:
+        with self._transaction(transaction) as db:
             chat, parcel = self._case(db, case)
             prior = db.scalar(select(Operation).filter_by(
                 conversation_id=chat.id, confirmation_id=confirmation))
@@ -199,9 +205,9 @@ class OperationService:
                 != self.client.tenant_code):
             raise OperationError("invalid_identity")
 
-    def stop(self, case: Case, fingerprint: bytes) -> UUID:
+    def stop(self, case: Case, fingerprint: bytes, *, transaction=None) -> UUID:
         """Commit suppression first. The caller supplies a trusted protected identity."""
-        with self._transaction() as db:
+        with self._transaction(transaction) as db:
             self._check_identity(db, case.tenant_id, fingerprint)
             # Serialize STOP for the same tenant even across different shipments.
             db.scalar(select(Tenant.id).where(Tenant.id == case.tenant_id).with_for_update())
@@ -224,7 +230,7 @@ class OperationService:
             identity = record.id
 
         # No sensitive payload is needed for STOP. The empty body is always fixed.
-        with self._transaction() as db:
+        with self._transaction(transaction) as db:
             chat, parcel = self._case(db, case)
             key = uuid5(identity, self._context(case, parcel.awb, identity, "opt_out"))
             return self._insert(db, case, identity, OptOutRequest(), None, key)
@@ -245,6 +251,10 @@ class OperationService:
             return OptOutRequest()
         return self._read(context + "/" + str(op.idempotency_key),
                           op.action_type, op.confirmed_payload_ciphertext)
+
+    def pending_request(self, case, parcel, chat):
+        context = self._context(case, parcel.awb, chat.pending_confirmation_id, chat.proposed_action)
+        return self._read(context, chat.proposed_action, chat.pending_payload_ciphertext)
 
     def execute(self, case: Case, operation_id: UUID, *, recovering=False) -> str:
         """Claim by row lock. The attempt number fences workers with expired leases."""
@@ -294,6 +304,8 @@ class OperationService:
                         raise InvalidRequestError()
                     if not isinstance(request, OptOutRequest):
                         if (active_chat.resolution_outcome == "opt_out" or active_chat.owner != "agent"
+                                or (active_chat.first_contact_at and active_chat.handed_off_at
+                                    and active_chat.proposed_action != "run:" + operation_id.hex)
                                 or self._suppressed(db, active_parcel)):
                             raise InvalidRequestError()
                         validate_proposal(request, self.clock())

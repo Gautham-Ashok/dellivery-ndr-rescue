@@ -20,7 +20,7 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(app: FastAPI):
         workers = None
         try:
-            if settings.polling_enabled or settings.recovery_enabled:
+            if settings.polling_enabled or settings.recovery_enabled or settings.reminders_enabled:
                 sessions = app.state.database.session_factory()
                 workers = Workers(IngestionService(sessions, settings))
                 workers.start()

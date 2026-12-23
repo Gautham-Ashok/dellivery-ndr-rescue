@@ -6,9 +6,12 @@ from threading import Event, Lock, Thread
 
 from sqlalchemy import or_, select
 
+from ..agents.orchestrator import Orchestrator
+from ..agents.turns import Reminders
+
 from ..core.identity import IdentityError, digest
 from ..integrations.tms.exceptions import TMSError
-from ..models import Conversation, NDREvent, Operation, Shipment, Tenant, TimelineEvent
+from ..models import NDREvent, Operation, Shipment, Tenant, TimelineEvent
 from .ingestion import IngestionService
 from .operations import Case, OperationError, OperationService
 from .protection import ProtectionError
@@ -46,8 +49,8 @@ class Workers:
         with self.sessions() as db:
             known = set(db.scalars(select(NDREvent.external_ndr_id)
                                    .join(Tenant, Tenant.id == NDREvent.tenant_id)
-                                   .join(Conversation, Conversation.ndr_id == NDREvent.id)
                                    .where(Tenant.tenant_code == client.tenant_code,
+                                          NDREvent.processing_status == "processed",
                                           NDREvent.external_ndr_id.in_(ids))))
         for row in page.data:
             if row.ndr_id not in known:
@@ -111,6 +114,7 @@ class Workers:
                                                     background=True) as client:
                         service = OperationService(self.sessions, client, self.settings, self.intake.clock)
                         service.execute(case, identifier, recovering=True)
+                        Orchestrator(self.intake).finish(service, case, identifier)
                         count += 1
                 except (IdentityError, ProtectionError):
                     # Never substitute the development key or race a newer lease.
@@ -148,6 +152,7 @@ class Workers:
         if self.settings.recovery_enabled:
             digest(self.settings, "configuration", "check")
         for enabled, job, interval in (
+            (self.settings.reminders_enabled, Reminders(self.intake, self.stop).process, 60),
             (self.settings.polling_enabled, self.poll, self.settings.poll_interval_seconds),
             (self.settings.recovery_enabled, self.recover, self.settings.recovery_interval_seconds),
         ):

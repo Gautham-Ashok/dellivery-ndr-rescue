@@ -24,11 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 5C adds on-demand NDR intake, protected identities and optional workers.**
+**Phase 6A adds deterministic multilingual chat and one-reminder handoff.**
 The synchronous client supports reattempts, address changes, prepaid link
 requests, returns and opt-outs. The service is callable by trusted backend
-code. Polling and recovery are disabled by default. No public intake,
-evaluation or write routes, conversation agent or frontend are implemented.
+code. Polling, recovery and reminders are disabled by default. Public intake,
+evaluation and write routes and the frontend are still planned.
 
 Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
@@ -45,7 +45,7 @@ documentation. It starts without database, TMS or OpenAI
 credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. Chat, dashboard, model
+counts from the supplied files. Chat UI, dashboard, model
 integration and evaluation endpoints are still planned.
 
 ## Technology stack
@@ -150,6 +150,51 @@ See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
 
+## Phase 6A conversations
+
+Run these commands in PowerShell at the repository root. The demo uses a
+fixed clock, fictional customers, HTTPX MockTransport and temporary SQLite.
+
+```powershell
+backend\.venv\Scripts\python.exe -X utf8 -m scripts.demo_conversations
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_conversations.py -q
+```
+
+[Eight mock transcripts](docs/conversation_demo.md) show the conversation
+results. The [state diagram](ARCHITECTURE.md#conversation-engine) explains
+the transaction boundaries and safety checks.
+
+Construct `Orchestrator(intake)` with the existing `IngestionService`.
+Use `start_conversation(awb, tms_api_key)` and pass the returned conversation
+ID to `handle_message(conversation_id, text)`. Both are synchronous trusted
+service calls. Use a worker thread from asynchronous code. A caller must
+authorize access before passing any conversation ID. A suppressed new case
+can return a null ID and no messages. A repeated start never greets twice.
+
+The parser supports English, Roman Hinglish, Hindi and Tamil. It recognizes
+delivery, address, online payment, refusal, corrections, confirmation, STOP,
+human requests and safety exceptions. It uses no model or translation API.
+Each modification requires a current proposal and an explicit confirmation
+except STOP. Address details stay encrypted. Only the last two PIN digits
+appear in the customer prompt. No refunds, discounts or free shipping are
+promised. A scheduled delivery or return is not proof of rescue.
+
+Use `take_over(id)` and `return_to_agent(id)` to change ownership. Both
+invalidate old proposals. Human-owned turns are masked and stored without
+normal automated replies. STOP always takes priority.
+
+Set `REMINDERS_ENABLED=true` only for an intentional pilot. The worker
+checks every minute. The assumed defaults are 30 minutes to one reminder
+and 60 more minutes to handoff. Override with `REMINDER_DELAY_MINUTES`
+and `HANDOFF_DELAY_MINUTES`. A brand delay overrides the first interval.
+These are engineering assumptions awaiting client agreement. Messages
+are recorded in the local chat history. There is no WhatsApp transport
+or delivery receipt. The initial timestamp measures local message creation.
+
+Rule coverage is finite, especially for mixed languages, ambiguous dates
+and unlabeled addresses. Phase 6B may add an optional intent interpreter
+behind the same safety, privacy and confirmation checks.
+
 ## Phase 5C intake and recovery
 
 From the repository root, keep the existing payload encryption key. Set up
@@ -169,7 +214,8 @@ The verifier requires `DATABASE_URL`, `TMS_API_KEY`, `IDENTITY_HMAC_KEY`,
 `PAYLOAD_ENCRYPTION_KEY` and schema creation permission. It reads one open
 sandbox case twice, checks tenant ownership, record counts and sensitive
 fields, then rolls back the isolated schema. It sends no messages or TMS writes.
-The real intake check is pending local identity key setup.
+The developer verified live intake before Phase 6A. The conversation demos
+use only synthetic TMS responses.
 
 Trusted synchronous code can use `IngestionService(database.session_factory(),
 settings).ingest_by_awb(awb, tms_api_key)`. Only omission selects the development
@@ -409,6 +455,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 5A** — Read and validate sandbox responses with bounded retries and pagination.
 - **Phase 5B** — Implement confirmed, idempotent TMS writes and reconciliation.
 - **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
+- **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
+- **Planned Phase 6B** — Add optional model-assisted interpretation.
 - **Planned** — Verify evaluation contracts and clarify reminder and handoff timing.
 - **Planned** — Build the chat and dashboard, then verify the complete workflow
   and required evaluation contracts.
@@ -428,3 +476,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 5B | Codex inspected synthetic write responses, added typed POSTs, encrypted operation snapshots, STOP suppression, recovery and tests. | 169 tests passed. The opt-in direct client check verified five actions on fresh fictional shipments and one reattempt event after replay. The durable service used synthetic keys and a mocked TMS. The local encryption key was unset. No migration was needed. |
 | Phase 5B follow-up | After the developer configured encryption, Codex verified a durable Neon and sandbox reschedule, blocked writes after failed shipment lookups and updated live pagination checks. | 178 tests passed including PostgreSQL tests. Replay retained one operation and one booking. Both health checks returned 200. The read-only sample covered 100 distinct events from a reported 2,006. |
 | Phase 5C | Codex implemented tenant and customer HMACs, credential retention, local privacy controls, AWB ingestion, optional polling and durable recovery. | Applied the additive Neon migration. 218 tests passed, including the isolated verifier with synthetic TMS responses. Both health checks returned 200. Live sandbox intake awaits identity key setup. No messages or sandbox writes were sent. |
+| Phase 6A | Codex reviewed the client references and aggregate patterns from 499 customer turns, built deterministic multilingual chat, protected drafts, confirmations, takeover and reminders, and recorded eight synthetic demos. | 280 tests passed including the rollback-only Neon chat test with a mock TMS. Both health routes returned 200. No live shipment changes or AI calls. The demos do not measure intent accuracy or delivery success. |

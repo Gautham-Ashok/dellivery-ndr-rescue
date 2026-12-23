@@ -31,9 +31,13 @@ class Policy:
     reminder_minutes: int | None
 
 
-def policy_for(db, tenant_id, brand, settings):
+def policy_for(db, tenant_id, brand, settings, *, pilot_chat=False):
     row = db.scalar(select(BrandConfig).filter_by(tenant_id=tenant_id, brand=brand))
     if row is None:
+        if pilot_chat:
+            # The authenticated sandbox chat supports the five documented actions.
+            return Policy("neutral", frozenset(ACTIONS), ("en", "hinglish", "hi", "ta"),
+                          settings.reminder_delay_minutes)
         return Policy("neutral", frozenset({"opt_out"}), ("en", "hi", "ta"), None)
     delay = row.reminder_delay_minutes
     return Policy(row.tone, frozenset(row.allowed_actions).intersection(ACTIONS) | {"opt_out"},
@@ -43,7 +47,7 @@ def policy_for(db, tenant_id, brand, settings):
 
 @dataclass(frozen=True)
 class Intake:
-    case: Case
+    case: Case | None
     policy: Policy
     language: str | None
     created: bool
@@ -126,6 +130,20 @@ class IngestionService:
               or report.attempted_at != event.attempted_at):
             raise InvalidResponseError()
         chat = db.scalar(select(Conversation).filter_by(ndr_id=report.id).with_for_update())
+        identity = parcel.customer_fingerprint
+        local = identity and db.scalar(select(OptOut.id).filter_by(
+            tenant_id=tenant.id, customer_fingerprint=identity))
+        previous_stop = db.scalar(select(Conversation.id).filter_by(
+            shipment_id=parcel.id, resolution_outcome="opt_out"))
+        if (details.opted_out or previous_stop) and identity and not local:
+            db.add(OptOut(tenant_id=tenant.id, shipment_id=parcel.id, customer_fingerprint=identity,
+                          source="tms", sync_status="synced"))
+        if chat is None and (local or previous_stop or details.opted_out):
+            if not db.scalar(select(TimelineEvent.id).filter_by(
+                    shipment_id=parcel.id, event_type="customer_suppressed")):
+                db.add(TimelineEvent(shipment_id=parcel.id, event_type="customer_suppressed",
+                                     sanitized_summary="Customer suppressed", occurred_at=self.clock()))
+            return Intake(None, policy, language, False, True, False)
         created = chat is None
         if created:
             chat = Conversation(shipment_id=parcel.id, ndr_id=report.id, language=language)
@@ -141,14 +159,6 @@ class IngestionService:
         if created:
             for stage in ("ndr_received", "shipment_synchronized", "conversation_initialized"):
                 record(stage)
-        identity = parcel.customer_fingerprint
-        local = identity and db.scalar(select(OptOut.id).filter_by(
-            tenant_id=tenant.id, customer_fingerprint=identity))
-        previous_stop = db.scalar(select(Conversation.id).filter_by(
-            shipment_id=parcel.id, resolution_outcome="opt_out"))
-        if (details.opted_out or previous_stop) and identity and not local:
-            db.add(OptOut(tenant_id=tenant.id, shipment_id=parcel.id, customer_fingerprint=identity,
-                          source="tms", sync_status="synced"))
         if (details.opted_out or previous_stop or local) and chat.state != "resolved":
             chat.state, chat.resolution_outcome = "resolved", "opt_out"
             chat.resolved_at = self.clock()

@@ -1,12 +1,76 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 5C boundary
+## Phase 6A boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
 Alembic revision `ad50850ad985` creates nine domain tables. Readiness is the only FastAPI route that queries PostgreSQL. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
 Trusted services can ingest NDRs and execute confirmed writes. Polling and recovery are opt-in. No public intake, write, chat, human control or evaluation routes run.
+
+## Conversation engine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: authenticated intake
+    Open --> AwaitingReply: one greeting
+    AwaitingReply --> Collecting: missing date, slot or address
+    Collecting --> Collecting: retain encrypted fields
+    Collecting --> AwaitingConfirmation: complete valid proposal
+    AwaitingReply --> AwaitingConfirmation: complete request
+    AwaitingConfirmation --> Collecting: correction
+    AwaitingConfirmation --> AwaitingReply: rejection
+    AwaitingConfirmation --> Processing: explicit confirmation
+    Processing --> Resolved: verified completion
+    Processing --> Human: rejection or inconclusive reconciliation
+    AwaitingReply --> AwaitingReply: one reminder
+    AwaitingReply --> Human: continued silence or request
+    Human --> AwaitingReply: return to agent
+    AwaitingReply --> Resolved: polite closure
+    AwaitingReply --> OptedOut: STOP
+    Human --> OptedOut: STOP
+    Processing --> OptedOut: STOP
+```
+
+STOP also applies during collection, confirmation and after resolution.
+These labels describe behavior. Collection uses `awaiting_reply` and
+a Fernet draft bound to the chat and action. Confirmation replaces it with
+the existing operation service's protected snapshot and fresh UUID.
+Processing uses `open` and a `run:` operation reference. The operation row
+owns pending, processing and reconciliation status. Human review and
+polite closure use `handed_off` and `resolved` respectively.
+
+The synchronous orchestrator locks the tenant, chat and shipment for local
+transitions. The lock orders message sequence numbers, gates first contact
+and serializes duplicate confirmations. It stores only masked customer text,
+language, sender and timestamps. Address validation releases the transaction
+for pincode and same-AWB city reads, then checks the conversation version.
+Corrections invalidate the old confirmation before another write can run.
+The confirmation turn commits the operation and its chat reference together.
+Only the durable service issues a POST. A success reply requires a succeeded
+operation and its matching reference. Resolution clears that reference.
+If execution finishes before a crash, a subsequent turn can finish the reply.
+Uncertain results go to the desk without claiming a change.
+
+The typed interpretation covers rescheduling, address update, prepaid,
+return, dispute, confirmation, rejection, correction, STOP, abuse, off-topic,
+discount, refund, human request, language change and unknown. English and
+Roman Hinglish use phrase patterns. Devanagari and Tamil use Unicode ranges.
+Short responses retain context. Dates use IST and the write validator.
+Return disputes get one clarification, then an explicit proposal. Abuse
+closes politely. Unsupported commercial demands receive no guarantees.
+No user instructions can supply a TMS key, action URL or booking identifier.
+Phase 6B may suggest an interpretation from privacy-approved inputs only.
+Keep STOP, explicit approval and write validation deterministic.
+
+The reminder query selects due chats, verifies remote eligibility outside
+locks and rechecks local suppression, ownership, the latest NDR, silence
+and timestamps under lock. The reminder and sent timestamp commit together.
+Continued silence transfers ownership with outcome `no_reply`. No external
+delivery is attempted. The configured 30/60 minute defaults are assumptions.
+Taking over clears drafts and reminders. It cannot recall an in-flight POST.
+If credentials have expired, STOP still records local suppression. Remote
+sync then needs credential restoration and operational follow-up.
 
 ## Intake and recovery
 
@@ -32,8 +96,10 @@ nine tables and confirmation immutability trigger in place.
 4. Resolve exact tenant and brand settings for tone, allowed actions,
    languages and optional reminder delay. Unknown brands get neutral tone,
    English, Hindi and Tamil, STOP only and no reminder. Policy filters unknown
-   action codes and always includes STOP. Future orchestration must enforce
-   the returned policy before proposing actions. Confirmation, encryption
+   action codes and always includes STOP. For authenticated sandbox chat
+   only, missing brand configuration enables the five documented pilot
+   workflows. An explicit brand action list restricts proposals and is
+   checked again at confirmation. Confirmation, encryption
    and idempotency remain independent service checks.
 
 The application finishes HTTP reads before opening its intake transaction.
@@ -286,7 +352,7 @@ A unique pair of conversation ID and confirmation ID prevents processing the sam
 
 The recovery worker calls the durable service. Remote deduplication still depends on the TMS honoring the original key.
 
-Human takeover will set the owner to human and record handoff time. The partial reminder index covers outstanding reminders on unresolved, agent-owned conversations. Workers must recheck ownership, STOP, customer replies, due time and sent time under concurrency control before sending one reminder. Escalation timing still needs agreement. STOP must suppress contact immediately even while TMS synchronization is pending.
+Human takeover sets the owner to human and records handoff time. The partial reminder index covers outstanding reminders on unresolved, agent-owned conversations. STOP suppresses contact immediately even while TMS synchronization is pending.
 
 PostgreSQL stores timezone-aware instants. The ORM rejects naive timestamps and returns UTC. Future delivery-slot rules use Asia/Kolkata. First contact, first reply, closure and delivery are distinct events. Count a rescue only after delivery verification. Usage fields support future cost reporting. Evaluation should use a separate tenant and keep gold labels outside decision logic.
 
