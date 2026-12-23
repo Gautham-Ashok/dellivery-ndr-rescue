@@ -1,12 +1,12 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 5A boundary
+## Phase 5B boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
-Alembic revision `ad50850ad985` creates nine domain tables. The only live application query is the readiness probe. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
+Alembic revision `ad50850ad985` creates nine domain tables. Readiness is the only FastAPI route that queries PostgreSQL. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
-Intake, customer chat, the conversation engine, TMS writes, scheduling, human controls, evaluation endpoints and reporting are planned. The database can represent their state today.
+Trusted services can now persist and execute TMS writes. No public write route, background worker, intake, chat, human controls or evaluation endpoints run.
 
 ## Read-only TMS client
 
@@ -80,9 +80,107 @@ by attempt number and event ID. A direct shipment lookup also checks the
 returned AWB. Pincodes remain strings so leading zeroes survive. Require six
 ASCII digits, a matching response pincode and both validity and serviceability.
 
-Phase 5B must use a separate write policy. Persist confirmation and the
-idempotency key before a write, reuse the key on safe retries and reconcile
-uncertain results. The current GET retry loop cannot send POST requests.
+## Durable write lifecycle
+
+A trusted caller passes a tenant, shipment and conversation ID to
+`OperationService`. It verifies their database relationships and binds
+the tenant code to the client's API key digest. Never log the digest.
+A credential change requires a deliberate tenant and operation recovery
+plan. A caller must authenticate the customer independently.
+
+1. **Propose.** Check the action and shipment state. Store a confirmation
+   UUID and encrypted snapshot. A replacement proposal invalidates the old ID.
+2. **Confirm.** Lock the conversation and shipment briefly. Check explicit
+   approval, agent ownership, state, pending ID and exact payload equality.
+   Commit one operation, encrypted snapshot, idempotency UUID and audit
+   entries together. An identical confirmation returns the existing ID.
+   An outstanding operation blocks a competing shipment proposal.
+3. **Claim.** Lock the operation, mark it processing and commit. During
+   processing, `next_retry_at` stores the six-minute lease expiry.
+   `attempt_count` counts claims. A stale worker cannot finalize a newer
+   generation. Reclaim an expired lease using the original key and snapshot.
+4. **Dispatch.** Require a matching current shipment before writing. A failed
+   lookup blocks submission. Defer transient failures on fresh operations.
+   If an expired lease may have sent a write, preserve uncertainty instead.
+   Each POST attempt
+   uses the same authenticated client, path, serialized bytes and persisted
+   key. Share the GET limiter, jitter and Retry-After rules. Allow up to
+   five attempts within a 90-second POST budget. Short audit transactions
+   finish before HTTP and retry sleeps. No service transaction spans network I/O.
+5. **Finish.** Commit the outcome and timeline together. Only report success
+   after a matching acknowledgement or sufficient reconciliation evidence.
+
+| State | Execution decision |
+| --- | --- |
+| `pending` | Ready for dispatch or deferred after throttling or preflight failure. |
+| `processing` | One active lease. Other workers return while the lease remains valid. |
+| `succeeded` | Return the recorded result without another write. |
+| `failed` | Definitive rejection with no earlier ambiguity. A later confirmed action may proceed. |
+| `pending_reconciliation` | A write may have committed. Subsequent execution reads the shipment without another POST. Escalate inconclusive cases. |
+
+### Live verification boundary
+
+[`verify_durable`](scripts/verify_durable.py) applies the initial revision in
+a fresh `ndr_verify_*` schema. A dedicated engine sets and checks the local
+search path in every transaction with no fallback to application tables.
+The script accepts only a fresh fictional creation response. It uses the
+actual proposal, confirmation and execution methods with real commits.
+Replaying from a new service instance returned the same successful operation
+and persisted key without HTTP. Separate timeline reads confirmed one matching
+booking. The four local events recorded confirmation, creation, attempt and
+success. The schema and synthetic sandbox shipment remain excluded from
+application reporting by keeping queries scoped to application tables and
+production sources. Live verification covered a normal success and replay.
+Lost acknowledgements and crashes are simulated in automated tests.
+
+### Lost acknowledgement
+
+```mermaid
+sequenceDiagram
+    participant S as Operation service
+    participant D as PostgreSQL
+    participant T as TMS
+    S->>D: Commit confirmed snapshot and key K
+    S->>D: Claim lease and commit
+    S->>T: POST booking with K
+    T->>T: Create one booking and remember K
+    T--xS: Response lost
+    S->>D: Record retry and commit
+    S->>T: Replay identical request with K
+    T-->>S: Existing booking result
+    S->>D: Commit success and timeline event
+```
+
+Timeouts, 5xx errors and malformed acknowledgements can follow a committed
+write. A later rejection cannot disprove that write. After bounded retries,
+compare the current shipment with the pre-write snapshot. Require a new
+matching state and exactly one matching appended event with the entire prior
+timeline intact. Verify the requested date and slot, address fields, payment
+mode, return status or opt-out flag. The baseline stays in memory. Missing
+evidence, an old matching state or unrelated timeline changes require human
+review. The sandbox offers no documented key lookup or retention guarantee.
+Remote deduplication depends on the TMS honoring the key.
+
+### Validation, STOP and audit
+
+- Validate today through day three in Asia/Kolkata, excluding Sundays.
+  Accept only documented slots. Never change an expired date or invent
+  a cutoff. Require a house or flat line with letters and a number, landmark,
+  city and a valid, serviceable six-digit pincode. Named homes without
+  numbers need clarification.
+- The TMS generates payment links for COD conversion. `PREPAID_PENDING`
+  confirms the request only. RTO requires confirmation and a fixed reason.
+- STOP first commits tenant-wide suppression, closes the conversation and
+  cancels its reminder. A second transaction records the empty-body instruction
+  using the opt-out record ID as its confirmation identity. Repeating STOP
+  can repair a gap between commits. TMS failure never clears suppression.
+  Check the protected identity before any future outreach. An already
+  in-flight request cannot be recalled.
+- Audit entries cover validation, confirmation, creation, each write attempt,
+  retries, rejection, success, uncertainty, reconciliation, human review
+  and opt-out. Count attempts using timeline events separately from worker
+  claims. Summaries include only fixed labels and validated scheduling
+  information. Never copy notes, addresses, links or raw replies.
 
 ## Relationships
 
@@ -125,11 +223,11 @@ A shipment may arrive before its brand has a configuration. The future applicati
 
 ## State and retries
 
-The conversation version enables SQLAlchemy optimistic concurrency on ORM flush. A stale update raises a conflict. Bulk SQL must check the version separately. Future confirmation handling should verify the pending ID, state, owner and authorized action, then update the conversation and insert the operation in one transaction. Allocate message sequences under a conversation lock or retry a sequence conflict. Order messages by sequence even when timestamps tie.
+SQLAlchemy version checks detect stale ORM updates. Bulk SQL must check the version separately. Allocate message sequences under a conversation lock or retry a sequence conflict.
 
 A unique pair of conversation ID and confirmation ID prevents processing the same decision twice. A later confirmation can authorize another operation. Store a globally unique idempotency UUID once and reuse it on every TMS retry. A PostgreSQL trigger rejects changes to the original identity, action, protected payload and key. Status and attempt count can change.
 
-The future worker should claim a pending operation before sending it. A lost response may mean the TMS already acted. Mark the operation `pending_reconciliation` and reconcile before retrying with the original key. Local uniqueness alone cannot guarantee remote execution exactly once.
+A future worker must call the durable service. Local uniqueness alone cannot guarantee remote execution exactly once.
 
 Human takeover will set the owner to human and record handoff time. The partial reminder index covers outstanding reminders on unresolved, agent-owned conversations. Workers must recheck ownership, STOP, customer replies, due time and sent time under concurrency control before sending one reminder. Escalation timing still needs agreement. STOP must suppress contact immediately even while TMS synchronization is pending.
 
@@ -139,6 +237,6 @@ PostgreSQL stores timezone-aware instants. The ORM rejects naive timestamps and 
 
 - Never persist TMS API keys in tenant rows. Future server-side authorization will resolve an opaque tenant code to credentials in a managed secret store.
 - Before accepting real opt-outs, use a vetted keyed fingerprint service with a protected, tenant-scoped secret and normalized identity. Use the same service for outreach checks. The database validates 32 bytes and uniqueness only. A bare phone hash is unacceptable.
-- Reserve `pending_payload_ciphertext` and `confirmed_payload_ciphertext` for authenticated, encrypted structured snapshots. Future code must use managed keys, access controls, versioned envelopes and retention rules. Leave these fields empty until protection exists.
+- Fernet protects pending and confirmed payloads. The encrypted context binds tenant, shipment, AWB, conversation, confirmation and action. Confirmed snapshots also bind the idempotency key. Keep `PAYLOAD_ENCRYPTION_KEY` stable across restarts and separate from the database. Missing or invalid keys block protected persistence. See [secure setup](README.md#phase-5b-write-back-setup). Key rotation and retention policies are future work.
 - Store masked messages and templated summaries only. Token counts, operation errors and timeline metadata have dedicated fields. Do not copy raw messages, courier remarks, phone numbers, full addresses or TMS payloads into text, metadata, logs or prompts.
-- Encryption, fingerprint generation and redaction are not implemented. Column types cannot verify those protections. Do not ingest real customer data in this phase. Treat AWBs, city and external identifiers as restricted operational data.
+- Fingerprint generation and redaction remain pending. Do not ingest real customer data in this phase. Treat AWBs, city and external identifiers as restricted operational data.

@@ -42,3 +42,7 @@ class TransportError(TMSError):
 
 class PaginationError(TMSError):
     category = "pagination"
+
+
+class UncertainWrite(TMSError):
+    category = "outcome_uncertain"

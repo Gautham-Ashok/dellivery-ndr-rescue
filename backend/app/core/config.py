@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     pilot_data_dir: Path | None = None
     database_url: SecretStr | None = None
+    payload_encryption_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"

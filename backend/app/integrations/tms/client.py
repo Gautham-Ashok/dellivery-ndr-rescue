@@ -1,4 +1,4 @@
-"""Synchronous, GET-only TMS client. Use from a worker thread in FastAPI."""
+"""Synchronous TMS client. Use from a worker thread in FastAPI."""
 
 import json
 import logging
@@ -9,9 +9,11 @@ import time
 from collections.abc import Iterator
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from threading import Lock
+from uuid import UUID
 
 import httpx
 from pydantic import SecretStr
@@ -19,10 +21,14 @@ from pydantic import SecretStr
 from ...core.config import Settings
 from .exceptions import (
     AuthenticationError, ConfigurationError, InvalidRequestError, InvalidResponseError,
-    NotFoundError, PaginationError, RateLimitError, ServiceError, TransportError,
+    NotFoundError, PaginationError, RateLimitError, ServiceError, TransportError, UncertainWrite,
 )
 from .rate_limiter import RateLimiter, shared_limiter
 from .schemas import NDREvent, NDRPage, PincodeResult, ShipmentDetails
+from .writes import (
+    AddressUpdate, OptOutRequest, Prepaid, RTO, Reattempt, Write, WriteResult,
+    matches, validate_action,
+)
 
 ORIGIN = "https://d2fx6o52qv8n2b.cloudfront.net"
 MAX_ATTEMPTS = 5
@@ -104,7 +110,18 @@ class TMSClient:
     def close(self):
         self._http.close()
 
-    def _attempt(self, path, params, deadline):
+    @property
+    def tenant_code(self) -> str:
+        return "tms:" + self._token.hex()
+
+    def _attempt(self, path, params, deadline, *, body_bytes=None, key=None):
+        headers = {}
+        method = "GET"
+        if body_bytes is not None:
+            if not isinstance(key, UUID) or not key.int or not path.startswith("/v1/"):
+                raise InvalidRequestError()
+            method = "POST"
+            headers = {"Idempotency-Key": str(key), "Content-Type": "application/json"}
         remaining = deadline - self._limiter.clock()
         if remaining <= 0 or self._http.is_closed:
             raise TransportError()
@@ -116,9 +133,10 @@ class TMSClient:
         try:
             with self._count_lock:
                 self.request_count += 1
-            with self._http.stream("GET", path, params=params, timeout=timeout) as response:
+            with self._http.stream(method, path, params=params, timeout=timeout,
+                                   headers=headers, content=body_bytes) as response:
                 code = response.status_code
-                if code != 200:
+                if code != 200 and not (method == "POST" and code == 201):
                     return code, response.headers.get("Retry-After"), None
                 body = bytearray()
                 for chunk in response.iter_bytes():
@@ -169,16 +187,104 @@ class TMSClient:
                 else:
                     raise InvalidResponseError()
 
-            delay = 0.5 * 2**attempt + 0.25 * self._jitter()
-            advised = _retry_after(retry_header, self._wall_time)
-            if isinstance(failure, RateLimitError):
-                delay = max(delay, 60 if advised is None else advised)
-                self._limiter.defer(self._token, delay)
-            elif advised is not None:
-                delay = max(delay, advised)
+            delay = self._delay(attempt, retry_header, isinstance(failure, RateLimitError))
             if attempt + 1 == MAX_ATTEMPTS or self._limiter.clock() + delay >= deadline:
                 raise failure
             self._limiter.wait(delay)
+
+    def _delay(self, attempt, header, throttled):
+        delay = 0.5 * 2**attempt + 0.25 * self._jitter()
+        advised = _retry_after(header, self._wall_time)
+        if throttled:
+            delay = max(delay, 60 if advised is None else advised)
+            self._limiter.defer(self._token, delay)
+        return max(delay, advised or 0)
+
+    def schedule_reattempt(self, awb, request: Reattempt, key: UUID, *, confirmed: bool,
+                           now=None) -> WriteResult:
+        if not isinstance(request, Reattempt):
+            raise InvalidRequestError()
+        return self.submit(awb, request, key, confirmed=confirmed, now=now)
+
+    def update_address(self, awb, request: AddressUpdate, key: UUID, *, confirmed: bool) -> WriteResult:
+        if not isinstance(request, AddressUpdate):
+            raise InvalidRequestError()
+        return self.submit(awb, request, key, confirmed=confirmed)
+
+    def switch_to_prepaid(self, awb, key: UUID, *, confirmed: bool) -> WriteResult:
+        return self.submit(awb, Prepaid(), key, confirmed=confirmed)
+
+    def confirm_rto(self, awb, request: RTO, key: UUID, *, confirmed: bool) -> WriteResult:
+        if not isinstance(request, RTO):
+            raise InvalidRequestError()
+        return self.submit(awb, request, key, confirmed=confirmed)
+
+    def opt_out(self, awb, key: UUID) -> WriteResult:
+        return self.submit(awb, OptOutRequest(), key, confirmed=False)
+
+    def submit(self, awb: str, request: Write, key: UUID, *, confirmed: bool,
+               now=None, on_event=None) -> WriteResult:
+        """Only typed shipment actions can enter the POST retry loop."""
+        _validate_awb(awb)
+        if not isinstance(key, UUID) or not key.int:
+            raise InvalidRequestError()
+        validate_action(request, now or datetime.now(UTC), confirmed=confirmed)
+        if isinstance(request, AddressUpdate) and not self.check_pincode(request.pincode).can_deliver:
+            raise InvalidRequestError()
+
+        path = f"/v1/shipments/{awb}/{request.endpoint}"
+        payload = request.model_dump_json().encode()
+        deadline = self._limiter.clock() + BUDGET
+        uncertain = False
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                self._limiter.acquire(self._token, deadline)
+            except RateLimitError:
+                if uncertain:
+                    raise UncertainWrite() from None
+                raise
+            try:
+                validate_action(request, now or datetime.now(UTC), confirmed=confirmed)
+                if on_event:
+                    on_event("write_attempted")
+            except InvalidRequestError:
+                if uncertain:
+                    raise UncertainWrite() from None
+                raise
+            header = None
+            throttled = False
+            try:
+                code, header, body = self._attempt(path, None, deadline, body_bytes=payload, key=key)
+                if code in (200, 201):
+                    result = WriteResult.model_validate_json(body)
+                    if result.awb == awb and matches(request, result):
+                        return result
+                    uncertain = True
+                elif code == 429:
+                    throttled = True
+                elif code >= 500 or code in (408, 409):
+                    uncertain = True
+                elif uncertain or not 400 <= code < 500:
+                    raise UncertainWrite()
+                elif code in (401, 403):
+                    raise AuthenticationError()
+                elif code == 404:
+                    raise NotFoundError()
+                else:
+                    raise InvalidRequestError()
+            except (httpx.HTTPError, ValueError, TransportError, InvalidResponseError):
+                # A timeout or invalid acknowledgement may follow a committed write.
+                uncertain = True
+
+            delay = self._delay(attempt, header, throttled)
+            if attempt + 1 == MAX_ATTEMPTS or self._limiter.clock() + delay >= deadline:
+                break
+            if on_event:
+                on_event("retry_scheduled")
+            self._limiter.wait(delay)
+        if uncertain:
+            raise UncertainWrite()
+        raise RateLimitError()
 
     @staticmethod
     def _parse(model, payload):

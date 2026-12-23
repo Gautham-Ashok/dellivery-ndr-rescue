@@ -20,6 +20,7 @@ from backend.app.integrations.tms.exceptions import (
 )
 from backend.app.integrations.tms.rate_limiter import RateLimiter
 from backend.app.integrations.tms.schemas import NDREvent
+from scripts.verify_tms import verify
 
 
 class Clock:
@@ -80,6 +81,42 @@ def factory(clock, monkeypatch):
 
 def ok(request):
     return httpx.Response(200, json=page())
+
+
+@pytest.mark.parametrize("total,issue", [
+    (1, None), (51, None), (2017, None), (51, "duplicate"),
+    (51, "changed_total"), (51, "loop"), (51, "short"),
+])
+def test_live_sampling_uses_reported_counts(factory, total, issue):
+    def handler(request):
+        params = request.url.params
+        if "page" in params:
+            number = int(params["page"])
+            assert number in (1, 7)
+            start = 0 if number == 1 else 50
+            rows = [event(ndr_id=f"test-{i}") for i in range(start, min(start + 50, total))]
+            following = (7 if number == 1 else 9) if start + len(rows) < total else None
+            count = total
+            if number == 7:
+                if issue == "duplicate":
+                    rows[0]["ndr_id"] = "test-0"
+                if issue == "changed_total":
+                    count += 1
+                if issue == "loop":
+                    following = 1
+                if issue == "short":
+                    rows.clear()
+            data = page(number, following, total=count, data=rows)
+        elif "awb" in params:
+            data = event(status="open")
+        elif "pincodes" in request.url.path:
+            pin = request.url.path.split("/")[-1]
+            data = dict(pincode=pin, valid=pin != "000000", serviceable=pin != "000000")
+        else:
+            data = shipment()
+        return httpx.Response(200, json=data)
+
+    assert verify(factory(handler)) is (issue is None)
 
 
 @pytest.mark.parametrize("explicit", [True, False])

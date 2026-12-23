@@ -24,9 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 5A adds a read-only TMS client.** It reads paginated NDRs, looks up
-an NDR or shipment by AWB and checks pincode serviceability. TMS writes are
-pending Phase 5B. No startup polling, ingestion or customer messaging runs.
+**Phase 5B adds confirmed TMS writes and durable operation execution.**
+The synchronous client supports reattempts, address changes, prepaid link
+requests, returns and opt-outs. The service is callable by trusted backend
+code. No public write endpoint, startup polling, worker, ingestion or chat
+agent runs. Phase 5A's read methods remain available.
 
 Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
@@ -54,7 +56,7 @@ integration and evaluation endpoints are still planned.
 | API | FastAPI, Uvicorn and Pydantic Settings | Liveness, readiness and documentation implemented |
 | Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
-| Integrations | HTTPX | TMS reads verified. TMS writes and OpenAI integration planned |
+| Integrations | HTTPX and Fernet | TMS reads and synthetic writes verified. OpenAI integration planned |
 | Tests | unittest, pytest and HTTPX via TestClient | Offline suite and opt-in PostgreSQL integration tests |
 
 ## Local setup on Windows
@@ -129,11 +131,10 @@ Opt in to the live check only when the key is available.
 backend\.venv\Scripts\python.exe -m scripts.verify_tms --live
 ```
 
-The script checks the reported open total against the pilot baseline of 2,000,
-two pages of 50 distinct events, one AWB lookup, the associated shipment and
-timeline, and two pincode examples. It prints counts and pass/fail indicators
-only. A changed sandbox dataset can fail the baseline checks. The script does
-not fetch the full feed, store responses or change shipments.
+The script samples up to two typed pages, following `next_page`. It checks
+consistent totals, page sizes, distinct NDR IDs and continuation pointers,
+then verifies an AWB lookup, shipment timeline and two pincodes. It needs at
+least one event. It prints aggregate results and never changes shipments.
 
 The synchronous client follows `next_page` until null and detects loops.
 It validates six ASCII digits locally and requires both `valid` and
@@ -146,7 +147,79 @@ rolling limit of 30 attempts per minute per key. Avoid simultaneous scripts
 using the same key. Each GET allows five attempts within a 90-second retry
 budget, with exponential backoff, jitter and server-directed delays.
 See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
-categories, privacy boundaries and the Phase 5B handoff.
+categories and privacy boundaries. The fixed 2,000 events belong to the
+offline pilot dataset. Synthetic NDRs change the live sandbox total.
+
+## Phase 5B write-back setup
+
+Install the updated development requirements first. Keep the same
+`PAYLOAD_ENCRYPTION_KEY` across processes, deployments and restarts.
+Use a managed secret store in deployments. Back it up securely. Replacing
+or losing the key makes pending proposals and confirmed operations unreadable.
+The API can start without the key, but protected persistence fails closed.
+
+For a **new local key only**, run this explicitly from the repository root
+with other editors of the ignored `.env` closed. The utility requires an
+existing ignored, untracked file and refuses to replace a configured key.
+It prints no secret. Restart any running server afterward.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.setup_payload_key --generate
+```
+
+Trusted backend code constructs `OperationService(database.new_session,
+client, settings)`. Use a tenant with the client's opaque `tenant_code`.
+Save the proposal, obtain explicit customer confirmation of the exact
+action, call `confirm` and pass its committed UUID to `execute`. For STOP,
+call `stop` with an already protected customer identity before attempting
+remote synchronization. Check `suppressed` before any future outreach.
+Read the [operation lifecycle](ARCHITECTURE.md#durable-write-lifecycle)
+before implementing a worker.
+
+Run the synthetic write tests without contacting the sandbox.
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_writes.py backend/tests/test_operations.py -q
+```
+
+The following **changes the sandbox**. Each invocation requests five fresh
+fictional NDRs in the configured tenant. It accepts only matching creation
+responses, uses separate shipments, never retries creation and never
+selects a seeded shipment. It checks a same-key replay and counts matching
+timeline events. A partial failure may leave synthetic records. Inspect the
+aggregate result before deciding whether another run is appropriate.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.verify_tms_writes --live
+```
+
+This is direct client verification. It does not require an encryption key,
+insert NDRs in PostgreSQL or run the durable service. The automated service
+tests use temporary Fernet keys, a stateful fake TMS, an isolated SQLite
+file for real commits and a PostgreSQL rollback test for schema compatibility.
+
+### Combined Neon and TMS verification
+
+With the configured database, sandbox and encryption secrets, the following
+opt-in command **creates persistent synthetic records**. Run only when a new
+test shipment and isolated schema are needed. It requires schema creation
+permission. Never repeat a run blindly after a lost creation response.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.verify_durable --live
+```
+
+The combined check passed through `OperationService`. The encrypted proposal
+and confirmed operation were read back in separate sessions before dispatch.
+One write scheduled the requested IST date and slot. A new service instance
+replayed the confirmation and execution with zero additional HTTP attempts.
+Independent shipment reads showed one matching booking before and after replay.
+
+One fictional sandbox NDR and its booking remain. The isolated Neon schema
+(`ndr_verify_*`) retains one tenant, shipment, NDR, conversation and successful
+operation, plus four sanitized timeline events. Keep these schemas and the
+sandbox feed out of production reporting. No application tables were changed
+by the combined check.
 
 ## PostgreSQL setup and checks on Windows
 
@@ -165,7 +238,7 @@ under load. Checkout waits up to five seconds. The default connection
 timeout is five seconds. A positive provider timeout takes precedence.
 The pool checks reused connections before handing them out.
 
-Each request gets its own session. Future writes must explicitly commit
+Each request gets its own session. Writes must explicitly commit
 their transaction. Exceptions trigger rollback and the session always closes.
 Application shutdown releases the pool. No tables are created at startup.
 
@@ -285,7 +358,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 4A** — Add PostgreSQL readiness, reusable sessions and Alembic infrastructure.
 - **Phase 4B** — Model tenant-scoped delivery recovery and apply the initial schema.
 - **Phase 5A** — Read and validate sandbox responses with bounded retries and pagination.
-- **Phase 5B (planned)** — Implement confirmed, idempotent TMS writes and reconciliation.
+- **Phase 5B** — Implement confirmed, idempotent TMS writes and reconciliation.
 - **Planned** — Verify endpoint contracts, clarify reminder and handoff timing
   and implement privacy protections before customer intake.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
@@ -305,3 +378,5 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 4A verification | Codex repeated the live Neon checks after the developer refreshed the local database connection configuration. | The earlier authentication failure was resolved. The exact cause was not established. Direct psycopg and SQLAlchemy each ran `SELECT 1` successfully. `GET /health/ready` returned HTTP 200. |
 | Phase 4B | Codex inspected the pilot schemas, implemented the models, generated and reviewed the migration, applied it to the empty target schema and documented the architecture. | All 36 offline and 22 PostgreSQL tests passed. The live schema matched the models, all nine tables were empty after rollback and both health checks returned HTTP 200. No real customer data was imported. |
 | Phase 5A | Codex reviewed the official TMS documentation and live field types, implemented the synchronous read client, and wrote synthetic tests and an opt-in verifier. | 95 offline tests and 22 rollback-only PostgreSQL tests passed. A limited sandbox run checked two pages, both AWB reads and two pincodes. Both health routes returned 200. No TMS writes or ingestion occurred. |
+| Phase 5B | Codex inspected synthetic write responses, added typed POSTs, encrypted operation snapshots, STOP suppression, recovery and tests. | 169 tests passed. The opt-in direct client check verified five actions on fresh fictional shipments and one reattempt event after replay. The durable service used synthetic keys and a mocked TMS. The local encryption key was unset. No migration was needed. |
+| Phase 5B follow-up | After the developer configured encryption, Codex verified a durable Neon and sandbox reschedule, blocked writes after failed shipment lookups and updated live pagination checks. | 178 tests passed including PostgreSQL tests. Replay retained one operation and one booking. Both health checks returned 200. The read-only sample covered 100 distinct events from a reported 2,006. |

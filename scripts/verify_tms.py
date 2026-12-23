@@ -9,17 +9,27 @@ def verify(client: TMSClient) -> bool:
     first = client.list_ndr_events()
     print("Total events reported:", first.total)
     print("First page size:", len(first.data))
-    print("First continuation matches expected page:", first.next_page == 2)
-    if not first.data or first.next_page in (None, first.page):
+    if not first.data:
         return False
-    second = client.list_ndr_events(page=first.next_page)
-    print("Second page size:", len(second.data))
-    distinct = {item.ndr_id for item in first.data + second.data}
-    pages_ok = (
-        first.total == second.total == 2000 and first.next_page == 2
-        and len(first.data) == len(second.data) == 50 and len(distinct) == 100
-    )
-    print("Page checks passed:", pages_ok)
+    seen_pages, seen_ids = set(), set()
+    page = first
+    for index in range(2):
+        seen_pages.add(page.page)
+        expected = min(first.per_page, first.total - len(seen_ids))
+        if (page.total != first.total or page.per_page != first.per_page
+                or len(page.data) != expected):
+            return False
+        seen_ids.update(item.ndr_id for item in page.data)
+        if len(seen_ids) != min((index + 1) * first.per_page, first.total):
+            return False
+        if (page.next_page is None) != (len(seen_ids) == first.total):
+            return False
+        if page.next_page in seen_pages:
+            return False
+        if page.next_page is None or index == 1:
+            break
+        page = client.list_ndr_events(page=page.next_page)
+    print("Distinct events sampled:", len(seen_ids))
     awb = first.data[0].awb
     matched = client.get_ndr_by_awb(awb).awb == awb
     print("Lookup matched:", matched)
@@ -30,7 +40,7 @@ def verify(client: TMSClient) -> bool:
     negative = client.check_pincode("000000")
     print("Positive example valid/serviceable:", positive.valid, positive.serviceable)
     print("Negative example valid/serviceable:", negative.valid, negative.serviceable)
-    return bool(pages_ok and matched and shipment.timeline and positive.can_deliver
+    return bool(matched and shipment.awb == awb and shipment.timeline and positive.can_deliver
                 and not negative.can_deliver)
 
 
