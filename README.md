@@ -24,8 +24,13 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 4A adds PostgreSQL readiness, session handling and Alembic migration
-infrastructure.** Live Neon PostgreSQL connectivity was verified. Both direct
+**Phase 4B adds nine domain tables and the initial Alembic migration.**
+Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
+models. See [Architecture](ARCHITECTURE.md) for the relationships, retry
+design and privacy boundaries. Do not load real customer data until the
+required protections are implemented.
+
+Phase 4A established PostgreSQL readiness and session handling. Both direct
 psycopg and SQLAlchemy executed `SELECT 1` successfully, and
 `GET /health/ready` returned HTTP 200.
 
@@ -34,7 +39,7 @@ documentation. It starts without database, TMS or OpenAI
 credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. Domain tables, chat, dashboard, model
+counts from the supplied files. Chat, dashboard, model
 integration and evaluation endpoints are still planned.
 
 ## Technology stack
@@ -43,10 +48,10 @@ integration and evaluation endpoints are still planned.
 | --- | --- | --- |
 | Runtime | Python 3.12 | Local environment verified |
 | API | FastAPI, Uvicorn and Pydantic Settings | Liveness, readiness and documentation implemented |
-| Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Connection layer and migration tooling implemented |
+| Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
 | Integrations | HTTPX and OpenAI API | External calls planned |
-| Tests | unittest, pytest and HTTPX via TestClient | Analysis and API tests implemented |
+| Tests | unittest, pytest and HTTPX via TestClient | Offline suite and opt-in PostgreSQL integration tests |
 
 ## Local setup on Windows
 
@@ -86,13 +91,13 @@ Access logging is disabled to keep client addresses and query strings out of log
 - [Swagger UI](http://127.0.0.1:8000/docs) and [ReDoc](http://127.0.0.1:8000/redoc)
   display the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
 
-In a second PowerShell window, check the running service and run all tests
-from the repository root. The tests use an in-memory API and temporary
+In a second PowerShell window, check the running service and run offline tests
+from the repository root. These tests use an in-memory API and temporary
 analysis fixtures, so they can also run with the server stopped.
 
 ```powershell
 Invoke-RestMethod -Uri http://127.0.0.1:8000/health
-backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+backend\.venv\Scripts\python.exe -m pytest backend/tests -q --ignore=backend/tests/integration
 ```
 
 Press Ctrl+C in the server window to stop Uvicorn. The pinned Starlette
@@ -133,12 +138,30 @@ that the database role can run migrations. If the check fails, privately
 verify the active provider credentials, process overrides and network access.
 Keep raw errors and connection information out of logs and issue reports.
 
-Run the database tests from the repository root with the server stopped or
+Run the offline database tests from the repository root with the server stopped or
 running. They use synthetic configuration and mocks, with no live database.
 
 ```powershell
-backend\.venv\Scripts\python.exe -m pytest backend/tests/test_database.py -q
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_database.py backend/tests/test_models.py -q
 ```
+
+For the full suite, use a migrated PostgreSQL database. The opt-in tests
+insert synthetic rows inside a transaction, isolate each test with a savepoint
+and roll back the outer transaction. They never delete or commit application
+data. The server can remain stopped. Run from the repository root.
+
+```powershell
+$env:RUN_POSTGRES_TESTS = '1'
+try {
+    backend\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no
+} finally {
+    Remove-Item Env:RUN_POSTGRES_TESTS
+}
+```
+
+For PostgreSQL tests alone, replace `backend/tests` with
+`backend/tests/integration` in that command. Without explicit opt-in pytest
+skips the integration cases when collecting the entire directory.
 
 ### Alembic
 
@@ -152,8 +175,30 @@ Push-Location backend
 Pop-Location
 ```
 
-Phase 4A has no revisions, so an empty heads list is expected. The online
-environment uses the same settings and engine factory as FastAPI. Offline
+The initial head is `ad50850ad985`. The offline preview shows the complete
+upgrade from an empty database. To check an already migrated database, run
+these commands from the repository root. The current revision should match
+the head and Alembic should report no new upgrade operations.
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -m alembic current
+.\.venv\Scripts\python.exe -m alembic heads
+.\.venv\Scripts\python.exe -m alembic check
+Pop-Location
+```
+
+For a new, empty project database, first confirm the intended target, inspect
+the schema for conflicts and review the preview. Apply the reviewed revision
+from the repository root with the following commands.
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+Pop-Location
+```
+
+The online environment uses the same settings and engine factory as FastAPI. Offline
 mode needs only the PostgreSQL dialect. Future mapped classes should inherit
 from `Base` and be imported in `backend/app/models/__init__.py` so that
 Alembic sees their metadata. When schema work is authorized, use
@@ -194,8 +239,9 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 2** — Document discovery and reproduce the pilot analysis with tests.
 - **Phase 3** — Add the FastAPI foundation, typed configuration and liveness tests.
 - **Phase 4A** — Add PostgreSQL readiness, reusable sessions and Alembic infrastructure.
-- **Planned** — Verify endpoint contracts and clarify reminder and handoff timing
-  before defining the API and storage model.
+- **Phase 4B** — Model tenant-scoped delivery recovery and apply the initial schema.
+- **Planned** — Verify endpoint contracts, clarify reminder and handoff timing
+  and implement privacy protections before customer intake.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
   TMS updates in small increments with tests for each business rule.
 - **Planned** — Build the chat and dashboard, then verify the complete workflow
@@ -211,3 +257,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 3 | Codex added FastAPI configuration, the health route, dependency pins, tests and Windows instructions. | All 22 tests passed. Checked health, documentation, schema and a missing route on local Uvicorn without credentials. No external integration was tested. |
 | Phase 4A | Codex implemented PostgreSQL sessions, readiness, Alembic setup and offline tests. | 33 tests and the offline Alembic checks passed. No migrations were applied. |
 | Phase 4A verification | Codex repeated the live Neon checks after the developer refreshed the local database connection configuration. | The earlier authentication failure was resolved. The exact cause was not established. Direct psycopg and SQLAlchemy each ran `SELECT 1` successfully. `GET /health/ready` returned HTTP 200. |
+| Phase 4B | Codex inspected the pilot schemas, implemented the models, generated and reviewed the migration, applied it to the empty target schema and documented the architecture. | All 36 offline and 22 PostgreSQL tests passed. The live schema matched the models, all nine tables were empty after rollback and both health checks returned HTTP 200. No real customer data was imported. |

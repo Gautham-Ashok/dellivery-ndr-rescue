@@ -3,10 +3,17 @@
 from alembic import context
 from alembic.util import CommandError
 
-from backend.app import models  # Future model imports belong in models/__init__.py.
+from backend.app.models.common import UTCDateTime
 from backend.app.core.config import Settings
 from backend.app.db.base import Base
 from backend.app.db.session import build_engine
+
+
+def render_item(type_, obj, autogen_context):
+    # Revisions should stay runnable if the Python timestamp helper later changes.
+    if type_ == "type" and isinstance(obj, UTCDateTime):
+        return "sa.DateTime(timezone=True)"
+    return False
 
 
 def include_object(obj, name, type_, reflected, compare_to):
@@ -33,6 +40,7 @@ def run_online():
                 connection=connection,
                 target_metadata=Base.metadata,
                 include_object=include_object,
+                render_item=render_item,
             )
             with context.begin_transaction():
                 context.run_migrations()
