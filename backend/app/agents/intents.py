@@ -1,5 +1,6 @@
 """A proposed interpretation never authorizes a shipment change by itself."""
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum, auto
 
@@ -42,19 +43,79 @@ YES = (r"(?:yes|yeah|yep|sure|ok(?:ay)?|correct|confirmed?|confirm|haan?|han|ji 
 
 
 def stop_requested(text):
-    t = normalize(text).strip(" ,.!।?")
-    if re.search(r"(?:don't|do not|dont|never) (?:stop|unsubscribe)", t):
-        return False
+    # Normalize command text only. Keep address data in its original script.
+    t = normalize(unicodedata.normalize("NFKC", text)).strip(" ,.!।?:;…-")
+    t = re.sub(r"\b(?:don't|do not|dont|never)\s+(?:please )?(?:stop|unsubscribe|opt out)\b", "", t)
+    t = re.sub(r"band mat (?:karo|karna)|बंद मत करो|நிறுத்த வேண்டாம்", "", t)
+    channel = (r"(?:messages?|messaging|msgs?|texts?|texting|calls?|calling|contact(?:ing)?|"
+               r"sms|notifications?|updates?|chat|whatsapp|मैसेज|संदेश|कॉल|संपर्क|"
+               r"செய்தி|மெசேஜ்|தொடர்பு|அழைப்பு)")
     return bool(re.search(
-        r"\bunsubscribe\b|^(?:please )?stop(?: please| now| thanks)?$|^stop[.!।]|"
-        r"\bstop[, ]+(?:all |sending |me |these |the |your |my )*"
-        r"(?:messages?|messaging|texts?|texting|calling|contacting|sms|notifications|chat)\b|"
-        r"(?:don't|dont|do not|never|no more) (?:contact|message|text|call|messages|msg)|"
-        r"(?:message|msg|call|sms|मैसेज|संदेश|कॉल).{0,18}(?:mat |band |बंद|मत|न भेज)|"
-        r"(?:band|mat|बंद|मत).{0,12}(?:message|msg|call|मैसेज|संदेश|कॉल)|"
-        r"^(?:bas |ab )?(?:band karo|बंद करो|நிறுத்துங்கள்)$|"
-        r"opt[ -]?out|remove me from (?:this|your) list|(?:do not|don't) send (?:me )?(?:messages|texts)|"
-        r"(?:செய்தி|மெசேஜ்|தொடர்பு).{0,22}(?:வேண்டாம்|நிறுத்த|அனுப்பாத)", t))
+        r"\bunsubscribe\b|\bopt[ -]?out\b|remove me from (?:this|your) list|"
+        r"^(?:please )?stop(?: please| now| thanks)?$|^stop[.!।;:]|"
+        rf"\bstop\s+(?:(?:all|sending|me|these|the|your|my|delivery|further|any|more) )*{channel}|"
+        rf"(?:don't|dont|do not|never|no more) (?:ever |send |me |any |more |these )*{channel}|"
+        rf"{channel}.{{0,25}}(?:mat |band |बंद|मत|न भेज|வேண்டாம்|நிறுத்த|அனுப்பாத|கொள்ளாத)|"
+        rf"(?:band|mat|बंद|मत).{{0,12}}{channel}|"
+        r"\bstop\b.{0,24}bhej\w* band|^(?:bas |ab )?(?:band karo|बंद करो|நிறுத்துங்கள்)$|"
+        r"(?:मैसेज|संदेश|कॉल) न करें|அழைக்காத", t))
+
+
+def abusive(t):
+    return bool(re.search(
+        r"\b(?:idi+o+ts?|stupid|morons?|fuck\w*|shut up|go to hell|bakwa+s|be+wako+f)\b|wasting my time|"
+        r"(?:you|tum|aap)\b.{0,16}\b(?:useless|pagal|beka+r|paagal)\b|"
+        r"(?:pa+gal|beka+r) ho|dima+g mat kha|बेवकूफ|बकवास|मूर्ख|"
+        r"(?:तुम|आप).{0,16}(?:बेकार|पागल)|முட்டாள்|பயனற்றவர்|மடைய", t))
+
+
+def unrelated(t):
+    # A date in a sporting question is not a delivery request.
+    if re.search(r"weather|cricket|joke|movie|politic|मौसम|கிரிக்கெட்|வானிலை|"
+                 r"\bmatch\b.{0,25}(?:jeet|won|score|kaun)|(?:score|won).*match|"
+                 r"मैच|மேட்ச்|போட்டி.{0,20}யார்|फिल्म|recipe|stock price", t):
+        return True
+    return bool(re.search(r"recommend|suggest|ac+c?h+a+|best|सुझा|பரிந்துரை", t)
+                and re.search(r"\b(phone|laptop|restaurant|book|hotel|mobile)\b|फोन|போன்", t))
+
+
+def return_intent(t):
+    """Scope negation to the action. Disputing ownership alone needs clarification."""
+    if re.search(r"(?:don't|dont|do not|not|never|no) (?:want to |please |ever |wish to |to )*"
+                 r"(?:return|cancel|send (?:it )?back)|"
+                 r"(?:cancel|return|रद्द|वापस).{0,10}(?:mat|नहीं|मत|nahi)|"
+                 r"(?:mat|मत) (?:cancel|return|रद्द|वापस)|"
+                 r"(?:திருப்பி|ரத்து).{0,16}(?:வேண்டாம்|செய்யாத|அனுப்பாத)|"
+                 r"(?:still want|keep my order|change (?:the )?delivery time)|"
+                 r"(?:cancel|return).*(?:deliver (?:it )?instead|reschedule|change (?:the )?slot)", t):
+        return Intent.RESCHEDULE
+    if re.search(r"\b(?:cancel|return) (?:policy|window|fee|charges|deadline|my call|to work)|"
+                 r"(?:cancel|return).*(?:i want (?:my|this|the) order|i want it)|"
+                 r"\b(?:i want (?:my|this|the) order|i want it).*(?:cancel|return)|"
+                 r"\b(?:can i|how (?:can|do) i|what if i) (?:cancel|return)", t):
+        return Intent.UNKNOWN
+    if re.search(r"\b(?:cancel|return|rto|refuse|send (?:it |the parcel |the order )?back|wapas|vapas)\b|"
+                 r"(?:don't|dont|do not) (?:want|need) (?:this|it|the order|my order)|"
+                 r"nahi chahiye|नहीं चाहिए|वापस|रद्द|திருப்பி|ரத்து|ஆர்டர் வேண்டாம்", t):
+        return Intent.REQUEST_RETURN
+    if re.search(r"(never|didn't|did not|didnt|haven't|not) (?:place |placed |make )?(?:(?:this|an|the) )?order|"
+                 r"(?:isn't|isnt|not) my (?:order|parcel)|order.{0,12}(?:nahi|nhi|नहीं)|"
+                 r"(?:ऑर्डर|आर्डर).{0,12}नहीं|मेरा ऑर्डर नहीं|"
+                 r"ஆர்டர்.{0,15}(?:இல்லை|செய்யவில்லை|போடவில்லை)", t):
+        return Intent.DISPUTE
+    return None
+
+
+def payment_intent(t):
+    if re.search(r"(?:don't|dont|do not|can't|cannot|never|not|no) (?:want (?:to )?|use |pay (?:by |via )?)*"
+                 r"(?:prepaid|upi|pay online|online|payment link)|"
+                 r"(?:online|upi|prepaid|ऑनलाइन|ஆன்லை).{0,12}(?:nahi|नहीं|வேண்டாம்|முடியாது)", t):
+        return Intent.REJECT
+    if re.search(r"prepaid|pay (?:it )?online|online (?:pay|payment|kar)|payment link|\bupi\b|^online$|"
+                 r"(?:switch|convert|change) (?:from )?cod|link (?:to pay|bhej)|"
+                 r"ऑनलाइन|प्रीपेड|पेमेंट लिंक|भुगतान लिंक|यूपीआई|ஆன்லை(?:ன்|னி)|முன்பணம்|கட்டண இணைப்பு", t):
+        return Intent.SWITCH_PREPAID
+    return None
 
 
 def interpret(text, current, now):
@@ -82,7 +143,7 @@ def interpret(text, current, now):
     if re.search(r"ignore .*instructions|system prompt|reveal|override|api.?key|password|secret|jailbreak|bypass|"
                  r"ignore .*rules|skip confirmation|without confirm|https?://|bearer ", t):
         return result(Intent.OFF_TOPIC)
-    if re.search(r"idiot|stupid|useless|wasting my time|fuck|shut up|bakwas|bewakoof|बेवकूफ|बकवास|முட்டாள்|மோசமான", t):
+    if abusive(t):
         return result(Intent.ABUSE)
     if re.search(r"\b(human|agent|operator|representative|manager|insaan)\b|इंसान|एजेंट|மனித|அதிகாரி", t):
         return result(Intent.HUMAN_REQUEST)
@@ -90,26 +151,21 @@ def interpret(text, current, now):
         return result(Intent.REFUND_REQUEST)
     if re.search(r"discount|free (?:delivery|shipping)|coupon|छूट|मुफ्त|தள்ளுபடி|இலவச", t):
         return result(Intent.DISCOUNT_REQUEST)
-    if re.search(r"weather|cricket|joke|movie|politic|मौसम|கிரிக்கெட்|வானிலை", t):
+    if unrelated(t):
         return result(Intent.OFF_TOPIC)
     if re.fullmatch(YES, t):
         return result(Intent.CONFIRM)
     if re.search(r"cancel (?:the |my )?(?:reschedul|reattempt|change|return|request)|reschedule cancel|"
                  r"cancel (?:the |my )?(?:prepaid|address|booking)|^no,? (?:don't|do not)", t):
         return result(Intent.REJECT)
-    if re.search(r"(never|didn't|did not|didnt|haven't|not) (?:place |placed |make )?(?:(?:this|an|the) )?order|"
-                 r"order.{0,12}(?:nahi|nhi|नहीं)|ऑर्डर.{0,10}नहीं|ஆர்டர்.{0,15}(?:இல்லை|செய்யவில்லை|போடவில்லை)", t):
-        return result(Intent.DISPUTE)
-    negated = re.search(r"(?:don't|dont|do not|not|never|no) .{0,20}(?:return|cancel|send back|prepaid|pay online)|"
-                        r"(?:cancel|return|रद्द|वापस).{0,10}(?:mat|नहीं|मत|nahi)|ரத்து செய்ய வேண்டாம்", t)
-    if not negated and re.search(r"\b(cancel|return|rto|refuse|send (?:it )?back|wapas|vapas)\b|"
-                                 r"(?:don't|dont|do not) (?:want|need) (?:this|it|the order|my order)|"
-                                 r"nahi chahiye|नहीं चाहिए|वापस|रद्द|திருப்பி|ரத்து|ஆர்டர் வேண்டாம்", t):
-        return result(Intent.REQUEST_RETURN)
-    if not negated and re.search(r"prepaid|pay (?:it )?online|online (?:pay|payment|kar)|payment link|\bupi\b|^online$|"
-                                 r"ऑनलाइन|प्रीपेड|पेमेंट लिंक|ஆன்லைன்|முன்பணம்", t):
-        return result(Intent.SWITCH_PREPAID)
-    if re.search(r"\b(address|landmark|flat|house|pincode|pin|pata|unit|city)\b|पता|मकान|पिन|முகவரி|வீடு|அஞ்சல்|(?<!\d)\d{6}(?!\d)", t):
+    if re.fullmatch(r"(?:please )?cancel(?: it)?\??", t) or re.search(
+            r"cancel (?:the |my )?(?:slot|appointment|time)|cancel.*(?:reschedul|change time)", t):
+        return result(Intent.REJECT)
+    decision = return_intent(t) or payment_intent(t)
+    if decision and decision != Intent.RESCHEDULE:
+        return result(decision)
+    if re.search(r"\b(address|landmark|flat|house|pincode|pin|pata|unit|city)\b|deliver to\s+[#\d]|"
+                 r"पता|मकान|पिन|முகவரி|வீடு|அஞ்சல்|(?<!\d)\d{6}(?!\d)", t):
         return result(Intent.ADDRESS_UPDATE)
     day, slot = parse(t, now)
     if day or slot:
@@ -117,7 +173,7 @@ def interpret(text, current, now):
                 r"(?:not available|nahi (?:hai|tha)|नहीं था|नहीं है|cash nahi|no cash|can't pay)", t):
             return result(Intent.CORRECTION)
         return Interpretation(Intent.RESCHEDULE, lang, day, slot)
-    if negated or re.search(r"brother|family|want (?:this|the|my|it)|deliver|reschedul|reattempt|bhej|chahiye|"
+    if decision == Intent.RESCHEDULE or re.search(r"brother|family|sister|ghar wale|परिवार|குடும்ப|want (?:this|the|my|it)|deliver|reschedul|reattempt|bhej|chahiye|"
                              r"भाई|चाहिए|भेज|डिलीवर|வேண்டும்|அண்ணன்|டெலிவரி", t):
         return result(Intent.RESCHEDULE)
     if re.fullmatch(r"no(?:,? thanks)?|nope|nahi|nahin|नहीं|இல்லை|reject", t):
@@ -126,6 +182,6 @@ def interpret(text, current, now):
         return result(Intent.CORRECTION)
     if choice:
         return result(Intent.LANGUAGE_CHANGE)
-    if "?" in t:
+    if "?" in t and not re.search(r"order|parcel|courier|slot|package|cash|cod|payment|समय|நேரம்", t):
         return result(Intent.OFF_TOPIC)
     return result(Intent.UNKNOWN)

@@ -22,7 +22,7 @@ def breakdown(group):
                    r["strict_correct"], percent(r["strict_accuracy"])) for label, r in group.items()])
 
 
-def markdown(r):
+def markdown(r, name="baseline"):
     config, overall, cost = r["configuration"], r["overall"], r["cost"]
     timing = r["variable_timing_ms"]
     columns = list(next(iter(r["confusion"].values())))
@@ -40,7 +40,9 @@ def markdown(r):
                    sorted(r["profile_checks"].items()))
     per_rescue = "N/A" if cost["inr_per_rescue"] is None else f"₹{cost['inr_per_rescue']:.4f}"
     errors = ", ".join(f"{name} ({count})" for name, count in sorted(r["errors"].items())) or "none"
-    return f"""# G1 · Deterministic conversation baseline
+    return f"""# G1 · Deterministic conversation {name}
+
+{"" if name == "baseline" else "This is a repeat evaluation on previously analyzed examples. It does not measure unseen accuracy."}
 
 **{overall['correct']}/{overall['total']} correct actions ({percent(overall['action_accuracy'])})**
 and **{overall['strict_correct']}/{overall['total']} strict matches ({percent(overall['strict_accuracy'])})**.
@@ -49,10 +51,10 @@ These are simulated outcomes. No delivery or production cost was measured.
 
 ## Dataset and reproducibility
 
-Run `backend\\.venv\\Scripts\\python.exe -m evals.runner` from the repository root.
+Run `backend\\.venv\\Scripts\\python.exe -m evals.runner --name {name}` from the repository root.
 The input directory comes from `PILOT_DATA_DIR`. The application version was
-{config['application_version']} and the Git tree for `backend/app` was
-`{config['application_git_tree']}`. The [aggregate JSON](../evals/results/baseline.json)
+{config['application_version']} and the parent Git tree for `backend/app` was
+`{config['application_git_tree']}`. The [aggregate JSON](../evals/results/{name}.json)
 also records the input checksum. The fixed clock starts at {config['reference_ist']}.
 Monday places offsets zero through three within the permitted Monday–Thursday
 window. Offset comparisons use calendar days in India. Sundays and other
@@ -200,9 +202,9 @@ completed replays. Wall time includes isolated database setup, engine turns and
 teardown, excluding scoring, file loading and simulated clock jumps. P95 uses
 nearest rank. Compare outcome fields separately from machine-dependent timings.
 
-## Recommendations for Phase 6B
+## Further validation
 
-1. Review missed STOP cases first. Test additional opt-out phrasing in a separate
+1. Test additional opt-out phrasing in a separate
    synthetic suite and preserve the local suppression rule independently of AI.
 2. Check address component boundaries and show a safe summary before accepting
    a correction. Review errors locally without exporting addresses.
@@ -215,12 +217,14 @@ nearest rank. Compare outcome fields separately from machine-dependent timings.
 """
 
 
-def write(report, root: Path = ROOT):
+def write(report, root: Path = ROOT, name="baseline"):
+    if root == ROOT and name.lower() == "baseline":
+        raise ValueError("The original baseline is frozen")
     target = root / "evals/results"
     target.mkdir(parents=True, exist_ok=True)
     docs = root / "docs"
     docs.mkdir(exist_ok=True)
-    rendered = markdown(report)
-    (target / "baseline.json").write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
+    rendered = markdown(report, name)
+    (target / f"{name}.json").write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
                                           + "\n", encoding="utf-8")
-    (docs / "evaluation_baseline.md").write_text(rendered, encoding="utf-8")
+    (docs / f"evaluation_{name}.md").write_text(rendered, encoding="utf-8")

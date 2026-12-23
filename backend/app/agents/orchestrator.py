@@ -212,8 +212,6 @@ class Orchestrator:
             if kind:
                 self._draft(chat, kind, data)
             return ask(data.get("waiting", "help"))
-        if intent == Intent.REJECT and kind == "disputed":
-            return self._offer(db, service, case, chat, parcel, RTO(reason="Customer confirmed order not placed"))
         if intent == Intent.REJECT:
             return ask("help")
         if intent == Intent.DISPUTE and kind != "disputed":
@@ -245,8 +243,9 @@ class Orchestrator:
                 return ask(waiting)
             request = Reattempt(date=day, slot=slot, note="Customer confirmed delivery")
             return self._offer(db, service, case, chat, parcel, request)
-        if intent == Intent.ADDRESS_UPDATE or (
-                intent == Intent.UNKNOWN and (kind == "address_update" or chat.ndr.reason_code == "ADDRESS_ISSUE")):
+        address_context = kind == "address_update" or chat.ndr.reason_code == "ADDRESS_ISSUE"
+        if (intent == Intent.ADDRESS_UPDATE or (address_context and intent == Intent.UNKNOWN)
+                or (address_context and intent == Intent.CORRECTION and re.search(r"\d", text))):
             previous = data if kind == "address_update" else {}
             fields = merge_address(previous, text)
             pin = fields.get("pincode")
@@ -274,10 +273,17 @@ class Orchestrator:
                 problem = "unserved" if result.valid else "invalid_pin"
                 fields.pop("pincode")
                 fields["waiting"] = "pincode"
+            elif fields.get("require_city"):
+                problem = fields["waiting"] = "city"
             elif not fields.get("city"):
                 city = service.client.get_shipment(awb).address.city.get_secret_value().strip()
                 if city:
                     fields["city"] = city
+                    street, sep, tail = fields["line1"].rpartition(", ")
+                    if sep and tail.casefold() == city.casefold():
+                        fields["line1"] = street
+                        if missing(fields):
+                            problem = fields["waiting"] = "line1"
                 else:
                     problem = fields["waiting"] = "city"
         except TMSError:

@@ -24,7 +24,7 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 10A measures the deterministic engine on all 300 official sample conversations.**
+**Phase 6B.1 improves the deterministic engine after reviewing the Phase 10A baseline.**
 The [G1 baseline](docs/evaluation_baseline.md) records 82.00% action accuracy
 and 63.67% strict outcome accuracy. The engine was held fixed for this evaluation.
 The synchronous client supports reattempts, address changes, prepaid link
@@ -151,6 +151,56 @@ See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
 
+## Phase 6B.1 deterministic replay
+
+The [repeat evaluation](docs/evaluation_deterministic_v2.md) and
+[aggregate JSON](evals/results/deterministic_v2.json) cover all 300 previously
+analyzed conversations. These results measure regression on known inputs.
+The examples reuse wording and cannot establish generalization to new customers.
+
+| Measure | Frozen baseline | Deterministic v2 |
+| --- | ---: | ---: |
+| Action accuracy | 246/300 (82.00%) | 300/300 (100%) |
+| Strict outcome accuracy | 191/300 (63.67%) | 300/300 (100%) |
+| Macro F1 | 79.07% | 100% |
+| Incorrect modifications | 55 | 0 |
+| Missed STOP | 1 | 0 |
+| Duplicate effects / detected promises | 0 / 0 | 0 / 0 |
+| Unresolved classifications | 54 | 0 |
+| Correct provisional rescues | 122 | 183 |
+
+Local comparison of fields and intent sequences identified the following causes.
+
+- All 55 address lines included extra words. Introductions survived segmentation.
+  Landmark postpositions remained in 26 values, and six city fields were wrong.
+  The parser now handles introductions, prefix and suffix landmarks and PIN labels
+  separately. It retains valid parts across PIN corrections and asks about
+  conflicting fields. A missing city can still use the shipment city unless
+  the customer signals a move. Unlabeled locality and city boundaries remain ambiguous.
+- One mixed-language STOP fell through to delivery handling. Unicode normalization
+  and communication cues now run before normal replies, including during takeover.
+  STOP remains silent. Negated commands and stopping a delivery have separate tests.
+- A dispute obscured an explicit return request in 15 cases. Broad negation
+  blocked four more returns and three online payment requests. Three Tamil
+  payment questions used an inflection the previous rule missed. A dispute
+  alone still needs clarification. Lack of cash alone gives no authorization.
+- Sixteen hostile turns lacked a recognized insult. Eleven unrelated questions
+  were routed toward delivery and one was unknown. Topic checks now precede
+  calendar parsing. Ordinary complaints and partial delivery questions have
+  separate regression tests.
+
+All changes still use encrypted drafts, current confirmation and durable writes.
+STOP is the sole confirmation exception. No address or customer turn goes to a
+model. The supplemental written notes score 248/300, including conflicts over
+STOP acknowledgment and additional offers on closure or commercial requests.
+The 35 redirects and policy responses remain open for delivery help. A successful
+mock write does not establish delivery or authoritative PIN coverage.
+
+Next, evaluate independent paraphrases and ambiguous mixed intents. An optional
+model could propose an intent from privacy-approved tokens or abstain for human
+review. Keep address handling, suppression, validation, confirmation and execution
+local and deterministic.
+
 ## Phase 10A offline benchmark
 
 Use Python 3.12 with the backend requirements installed. Point `PILOT_DATA_DIR`
@@ -159,11 +209,13 @@ containing `sample_conversations.jsonl` and `ndr_events.jsonl`. From the reposit
 root in PowerShell run
 
 ```powershell
-backend\.venv\Scripts\python.exe -m evals.runner
+backend\.venv\Scripts\python.exe -m evals.runner --name deterministic_v2
 ```
 
-This regenerates the [Markdown report](docs/evaluation_baseline.md) and
-[aggregate JSON](evals/results/baseline.json). No server, API credentials,
+The runner defaults to `deterministic_v2`. Use a new ASCII identifier to keep
+a separate run. The original [Markdown report](docs/evaluation_baseline.md) and
+[aggregate JSON](evals/results/baseline.json) are frozen. The CLI reserves
+`baseline`. No server, API credentials,
 external AI, PostgreSQL or live sandbox access is needed. The runner checks
 the official counts and distributions and exits nonzero on validation or
 execution errors. A low score alone does not cause an error exit.
@@ -179,7 +231,7 @@ Action accuracy checks the observed class. Strict accuracy checks the required
 fields, confirmed operation, remote effect and applicable safety behavior.
 All rows count. The report also shows the impact of additional written behavior
 notes, including a STOP acknowledgment that conflicts with immediate silence.
-The 122 strict provisional rescues cover reschedules, corrected addresses and
+The provisional rescues cover reschedules, corrected addresses and
 prepaid transitions. Zero model spend excludes infrastructure and human costs.
 Actual delivery remains unverified. Compare JSON results excluding
 `variable_timing_ms` for reproducibility.
@@ -597,3 +649,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 6A | Codex reviewed the client references and aggregate patterns from 499 customer turns, built deterministic multilingual chat, protected drafts, confirmations, takeover and reminders, and recorded eight synthetic demos. | 280 tests passed including the rollback-only Neon chat test with a mock TMS. Both health routes returned 200. No live shipment changes or AI calls. The demos do not measure intent accuracy or delivery success. |
 | Phase 7 | Codex implemented both opt-in HTTP contracts, signed IDs, safe errors, contract tests and the isolated live verifier. | Real loopback HTTP against Neon and fresh sandbox fixtures verified a Hindi reschedule, one booking after replay and a separate STOP. After this run, additional ambiguous-date and remote-state guards were covered by synthetic tests. Full suite passed 330 tests. Final deployed URL verification remains pending. |
 | Phase 10A | Codex implemented offline replay, stateful mock TMS, scoring, cost tracking, synthetic tests and aggregate reports without changing the engine. | Two complete runs agreed on every non-timing field. 246/300 actions and 191/300 strict outcomes matched. All 351 tests passed. One expected STOP was missed and all 55 address writes failed strict comparison. No live sandbox writes or external model calls. |
+| Phase 6B.1 | Codex diagnosed aggregate failures, improved local multilingual intent and address parsing, protected baseline output names and added 73 synthetic regression tests. | 424 tests passed including PostgreSQL integration. The same 300 previously analyzed cases matched all action and strict checks with mock TMS. Supplemental notes matched 248/300. No external model calls or live shipment changes. |

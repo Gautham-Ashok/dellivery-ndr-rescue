@@ -1,4 +1,5 @@
 """Run from the repository root with python -m evals.runner."""
+import argparse
 import hashlib
 import logging
 import subprocess
@@ -71,9 +72,20 @@ def benchmark(folder):
 
 def main():
     from .report import write
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--name", default="deterministic_v2", help="New report name (baseline is reserved)")
+    name = parser.parse_args().name
+    if not name.isidentifier() or not name.isascii() or name.lower() == "baseline":
+        parser.error("Use a simple ASCII identifier other than baseline.")
     logging.disable(logging.CRITICAL)
     report = benchmark(data_dir())
-    write(report)
+    # HEAD alone does not identify an uncommitted engine.
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / "backend/app").rglob("*.py")):
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
+    report["configuration"]["source_sha256"] = digest.hexdigest()
+    write(report, name=name)
     print("Overall:", report["overall"])
     print("Validation:", report["profile_checks"], "Errors:", report["errors"])
     return 0 if all(report["profile_checks"].values()) else 1
