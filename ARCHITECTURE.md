@@ -1,12 +1,88 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 4B boundary
+## Phase 5A boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
 Alembic revision `ad50850ad985` creates nine domain tables. The only live application query is the readiness probe. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
 Intake, customer chat, the conversation engine, TMS writes, scheduling, human controls, evaluation endpoints and reporting are planned. The database can represent their state today.
+
+## Read-only TMS client
+
+The synchronous client in `backend/app/integrations/tms/` is independent of
+FastAPI startup and SQLAlchemy. It reuses one HTTPX connection pool per client.
+Use a context manager or call `close()` when the owner shuts down. Future
+FastAPI routes must use a normal `def` handler or move blocking work to a
+worker thread. The [verification module](scripts/verify_tms.py) runs only
+with explicit `--live` consent.
+
+### Credentials and data
+
+The client accepts only the configured official HTTPS sandbox origin.
+Redirects and environment-derived proxies are disabled. A missing argument
+selects the development key from Settings. A future trusted evaluator adapter
+must pass its own server-side key explicitly, including when absent. Explicit
+null, blank or malformed keys fail locally. A rejected key never switches to
+another tenant. Never accept the origin or authorization header from chat.
+
+HTTPX and HTTP Core logging filters suppress request diagnostics in the
+current TMS context. The public exceptions carry fixed categories. Pydantic
+wire models omit field values in representations, mask sensitive text fields,
+ignore unknown fields, require aware timestamps and use decimal money.
+Plaintext still exists in process memory. Do not dump models, print validation
+internals, log request objects, persist response bodies or send them to an LLM.
+
+### Request lifecycle
+
+1. Validate inputs and reserve one attempt in the process-wide limiter.
+   Under a short lock, prune expired entries, check any 429 cooldown and
+   record the monotonic start time. The window holds up to 30 starts in
+   60 seconds per SHA-256 credential digest. Never log digests. A waiting
+   thread sleeps outside the lock and competes for a slot again on wakeup.
+2. Send a GET with bounded pool, connect, write and read timeouts. Limit
+   decoded success bodies to 4 MiB. A 90-second per-GET budget includes
+   local queueing, retry sleeps and transport time. Each socket timeout is
+   capped by the remaining budget. A blocking system call may finish after
+   the deadline. The budget applies separately to each requested page.
+3. Retry transient network failures, timeouts, remote protocol failures,
+   5xx and 429 up to five total attempts. Delays start at half a second,
+   double per retry and include up to 250 ms of jitter. Honor the longer of
+   backoff and Retry-After in seconds or HTTP-date form. A missing or invalid
+   429 delay uses 60 seconds. Share that cooldown across clients for the key.
+   If the wait would exhaust the budget, fail without retrying early.
+4. Return a typed result or a sanitized error. Authentication, ordinary 4xx,
+   redirects and malformed success payloads do not trigger retries.
+
+| Category | Meaning |
+| --- | --- |
+| `configuration` | Missing key, unusable credential or untrusted origin |
+| `authentication` | HTTP 401 or 403 |
+| `rate_limit` | Local wait or server throttling exhausted the budget |
+| `not_found` | HTTP 404 or empty AWB lookup |
+| `invalid_request` | Invalid input or another client error |
+| `invalid_response` | Unexpected status, malformed body or mismatched identifier |
+| `temporary_service` | Server errors exhausted retries |
+| `transport` | Connection, timeout or protocol failure |
+| `pagination` | Repeated continuation page |
+
+The limiter is in memory. Run one application process and avoid concurrent
+verification scripts for the same key. Restarts clear the window. Multiple
+workers or deployments will need a shared atomic limiter.
+
+### Reading the feed
+
+The iterator fetches pages lazily, tracks visited page numbers and follows
+the returned continuation even across gaps. A null continuation ends the
+feed. The observed AWB lookup adds status to the event. Match the AWB
+exactly, prefer open events, then the most recent attempt, breaking ties
+by attempt number and event ID. A direct shipment lookup also checks the
+returned AWB. Pincodes remain strings so leading zeroes survive. Require six
+ASCII digits, a matching response pincode and both validity and serviceability.
+
+Phase 5B must use a separate write policy. Persist confirmation and the
+idempotency key before a write, reuse the key on safe retries and reconcile
+uncertain results. The current GET retry loop cannot send POST requests.
 
 ## Relationships
 

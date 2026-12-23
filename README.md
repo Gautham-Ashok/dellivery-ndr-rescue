@@ -24,7 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 4B adds nine domain tables and the initial Alembic migration.**
+**Phase 5A adds a read-only TMS client.** It reads paginated NDRs, looks up
+an NDR or shipment by AWB and checks pincode serviceability. TMS writes are
+pending Phase 5B. No startup polling, ingestion or customer messaging runs.
+
+Phase 4B added nine domain tables and the initial Alembic migration.
 Revision `ad50850ad985` was applied to Neon and verified against the SQLAlchemy
 models. See [Architecture](ARCHITECTURE.md) for the relationships, retry
 design and privacy boundaries. Do not load real customer data until the
@@ -50,7 +54,7 @@ integration and evaluation endpoints are still planned.
 | API | FastAPI, Uvicorn and Pydantic Settings | Liveness, readiness and documentation implemented |
 | Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
-| Integrations | HTTPX and OpenAI API | External calls planned |
+| Integrations | HTTPX | TMS reads verified. TMS writes and OpenAI integration planned |
 | Tests | unittest, pytest and HTTPX via TestClient | Offline suite and opt-in PostgreSQL integration tests |
 
 ## Local setup on Windows
@@ -103,6 +107,46 @@ backend\.venv\Scripts\python.exe -m pytest backend/tests -q --ignore=backend/tes
 Press Ctrl+C in the server window to stop Uvicorn. The pinned Starlette
 version warns that TestClient support for HTTPX is deprecated. Recheck
 transport compatibility before upgrading.
+
+## Read-only TMS verification on Windows
+
+Run from the repository root after installing the development requirements.
+The [official sandbox documentation](https://d2fx6o52qv8n2b.cloudfront.net/)
+describes the GET endpoints. Keep `TMS_API_KEY` in the private root `.env`
+or process environment. Leave `TMS_BASE_URL` at the official HTTPS origin.
+The client sends Bearer authentication and refuses redirects. The key is
+optional for FastAPI startup and health checks.
+
+Run just the synthetic tests without contacting the sandbox.
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend/tests/test_tms.py -q
+```
+
+Opt in to the live check only when the key is available.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.verify_tms --live
+```
+
+The script checks the reported open total against the pilot baseline of 2,000,
+two pages of 50 distinct events, one AWB lookup, the associated shipment and
+timeline, and two pincode examples. It prints counts and pass/fail indicators
+only. A changed sandbox dataset can fail the baseline checks. The script does
+not fetch the full feed, store responses or change shipments.
+
+The synchronous client follows `next_page` until null and detects loops.
+It validates six ASCII digits locally and requires both `valid` and
+`serviceable` for delivery. Use a synchronous route or worker thread for
+future calls. Supply evaluator credentials explicitly with
+`TMSClient(api_key=...)`. Only omission selects the development key.
+
+Use **one application worker** for this pilot. Each process enforces its own
+rolling limit of 30 attempts per minute per key. Avoid simultaneous scripts
+using the same key. Each GET allows five attempts within a 90-second retry
+budget, with exponential backoff, jitter and server-directed delays.
+See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
+categories, privacy boundaries and the Phase 5B handoff.
 
 ## PostgreSQL setup and checks on Windows
 
@@ -240,6 +284,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 3** — Add the FastAPI foundation, typed configuration and liveness tests.
 - **Phase 4A** — Add PostgreSQL readiness, reusable sessions and Alembic infrastructure.
 - **Phase 4B** — Model tenant-scoped delivery recovery and apply the initial schema.
+- **Phase 5A** — Read and validate sandbox responses with bounded retries and pagination.
+- **Phase 5B (planned)** — Implement confirmed, idempotent TMS writes and reconciliation.
 - **Planned** — Verify endpoint contracts, clarify reminder and handoff timing
   and implement privacy protections before customer intake.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
@@ -258,3 +304,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 4A | Codex implemented PostgreSQL sessions, readiness, Alembic setup and offline tests. | 33 tests and the offline Alembic checks passed. No migrations were applied. |
 | Phase 4A verification | Codex repeated the live Neon checks after the developer refreshed the local database connection configuration. | The earlier authentication failure was resolved. The exact cause was not established. Direct psycopg and SQLAlchemy each ran `SELECT 1` successfully. `GET /health/ready` returned HTTP 200. |
 | Phase 4B | Codex inspected the pilot schemas, implemented the models, generated and reviewed the migration, applied it to the empty target schema and documented the architecture. | All 36 offline and 22 PostgreSQL tests passed. The live schema matched the models, all nine tables were empty after rollback and both health checks returned HTTP 200. No real customer data was imported. |
+| Phase 5A | Codex reviewed the official TMS documentation and live field types, implemented the synchronous read client, and wrote synthetic tests and an opt-in verifier. | 95 offline tests and 22 rollback-only PostgreSQL tests passed. A limited sandbox run checked two pages, both AWB reads and two pincodes. Both health routes returned 200. No TMS writes or ingestion occurred. |
