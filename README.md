@@ -24,10 +24,11 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 1 covers repository setup only.** The project contains empty Python
-packages, reserved directories, Git exclusions and a configuration template.
-There is no runnable server, database schema, frontend, model integration,
-evaluation endpoint or business test suite yet. All product features are planned.
+**Phase 2 covers discovery and offline dataset analysis.** Read the
+[M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
+measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
+counts from the supplied files. The server, database, chat, dashboard, model
+integration and evaluation endpoints are still planned.
 
 ## Technology stack
 
@@ -38,7 +39,7 @@ evaluation endpoint or business test suite yet. All product features are planned
 | Storage | PostgreSQL and SQLAlchemy | Planned |
 | Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
 | Integrations | HTTPX and OpenAI API | Planned |
-| Tests | Pytest | Planned |
+| Tests | Python unittest for analysis, Pytest for application tests | Analysis tests implemented |
 
 ## Local setup on Windows
 
@@ -50,17 +51,43 @@ backend\.venv\Scripts\python.exe --version
 ```
 
 If the launcher cannot find Python, check `python --version`. If it reports
-3.12.x, use `python -m venv backend/.venv` instead. No project dependencies
-are needed for Phase 1.
+3.12.x, use `python -m venv backend/.venv` instead. The analysis and tests
+use only the Python standard library.
 
 Use `.env.example` as a template for a private `.env`. Set `PILOT_DATA_DIR`
 to the directory containing the five original pilot files. Keep them read-only
-and outside version control. Evaluation defaults to disabled. No application
-reads these settings yet.
+and outside version control. Evaluation defaults to disabled.
+
+## Reproduce the pilot analysis on Windows
+
+In the root `.env`, enter `PILOT_DATA_DIR=` followed by the absolute directory
+path on the same line. The script reads `ndr_events.jsonl` and
+`sample_conversations.jsonl` there. A process environment variable takes
+precedence over the file. The optional command-line directory overrides both.
+
+Run from the repository root in PowerShell.
+
+```powershell
+backend\.venv\Scripts\python.exe scripts\analyze_pilot.py
+# Optional override for a different local copy
+backend\.venv\Scripts\python.exe scripts\analyze_pilot.py --data-dir "PATH_TO_PILOT_FOLDER"
+```
+
+A successful run replaces `docs/pilot_analysis.md`. Missing inputs or invalid
+records stop the run before replacement. Check the reported line locally
+without sharing its contents. Only reviewed category labels appear by name.
+New labels are grouped under “Other (unreviewed)” until reviewed for privacy.
+
+Run the tests with temporary synthetic records, without the pilot pack.
+
+```powershell
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
+```
 
 ## Development roadmap
 
 - **Phase 1** — Establish the project layout, local Python environment and privacy safeguards.
+- **Phase 2** — Document discovery and reproduce the pilot analysis with tests.
 - **Planned** — Verify endpoint contracts and clarify reminder and handoff timing
   before defining the API and storage model.
 - **Planned** — Implement NDR intake, conversation handling, confirmation and
@@ -74,3 +101,4 @@ reads these settings yet.
 | --- | --- | --- |
 | Phase 1 | Codex prepared the directory structure, ignore rules, configuration template and documentation. | Verified the local Python 3.12 environment. The brief and transcript were unavailable during initial setup. No product behavior or performance was evaluated. |
 | Phase 1 follow-up | Codex reviewed the pilot documents, inspected both JSONL schemas locally and documented `PILOT_DATA_DIR`. | Counts matched the pilot README (2,000 events and 300 sample conversations). These are dataset sizes, not performance results. |
+| Phase 2 | Codex drafted the discovery note, wrote the local analysis script and synthetic tests, and generated the report. | Ran the analysis and 10 tests. Proposed metrics still need client review. No live outcomes were measured. |
