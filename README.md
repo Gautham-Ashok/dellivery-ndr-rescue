@@ -24,7 +24,9 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
-**Phase 7 adds the two opt-in competition evaluation endpoints.**
+**Phase 10A measures the deterministic engine on all 300 official sample conversations.**
+The [G1 baseline](docs/evaluation_baseline.md) records 82.00% action accuracy
+and 63.67% strict outcome accuracy. The engine was held fixed for this evaluation.
 The synchronous client supports reattempts, address changes, prepaid link
 requests, returns and opt-outs. The service is callable by trusted backend
 code. Evaluation, polling, recovery and reminders are disabled by default.
@@ -148,6 +150,44 @@ budget, with exponential backoff, jitter and server-directed delays.
 See [TMS architecture](ARCHITECTURE.md#read-only-tms-client) for failure
 categories and privacy boundaries. The fixed 2,000 events belong to the
 offline pilot dataset. Synthetic NDRs change the live sandbox total.
+
+## Phase 10A offline benchmark
+
+Use Python 3.12 with the backend requirements installed. Point `PILOT_DATA_DIR`
+in the process environment or ignored root `.env` to the original directory
+containing `sample_conversations.jsonl` and `ndr_events.jsonl`. From the repository
+root in PowerShell run
+
+```powershell
+backend\.venv\Scripts\python.exe -m evals.runner
+```
+
+This regenerates the [Markdown report](docs/evaluation_baseline.md) and
+[aggregate JSON](evals/results/baseline.json). No server, API credentials,
+external AI, PostgreSQL or live sandbox access is needed. The runner checks
+the official counts and distributions and exits nonzero on validation or
+execution errors. A low score alone does not cause an error exit.
+
+Each record receives its own in-memory SQLite database and stateful mock
+TMS. The real orchestrator handles the original turns in order. The scorer
+sees gold only after replay. The clock starts Monday 5 January 2026 at
+10:00 IST. Silent cases advance through reminder, handoff and an extra check.
+The mock accepts six-digit PINs starting with a two-digit prefix seen in the
+separate NDR file. This does not establish actual courier serviceability.
+
+Action accuracy checks the observed class. Strict accuracy checks the required
+fields, confirmed operation, remote effect and applicable safety behavior.
+All rows count. The report also shows the impact of additional written behavior
+notes, including a STOP acknowledgment that conflicts with immediate silence.
+The 122 strict provisional rescues cover reschedules, corrected addresses and
+prepaid transitions. Zero model spend excludes infrastructure and human costs.
+Actual delivery remains unverified. Compare JSON results excluding
+`variable_timing_ms` for reproducibility.
+
+Run synthetic harness tests separately with
+`backend\.venv\Scripts\python.exe -m pytest backend/tests/test_baseline.py -q`.
+The Phase 7 verifier below uses real HTTP and changes the sandbox. It is
+independent of this offline benchmark.
 
 ## Phase 7 competition evaluation
 
@@ -534,6 +574,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
 - **Planned Phase 6B** — Add optional model-assisted interpretation.
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
+- **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
 - **Planned** — Build the chat and dashboard, then verify the complete workflow
   and required evaluation contracts.
@@ -555,3 +596,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 5C | Codex implemented tenant and customer HMACs, credential retention, local privacy controls, AWB ingestion, optional polling and durable recovery. | Applied the additive Neon migration. 218 tests passed, including the isolated verifier with synthetic TMS responses. Both health checks returned 200. Live sandbox intake awaits identity key setup. No messages or sandbox writes were sent. |
 | Phase 6A | Codex reviewed the client references and aggregate patterns from 499 customer turns, built deterministic multilingual chat, protected drafts, confirmations, takeover and reminders, and recorded eight synthetic demos. | 280 tests passed including the rollback-only Neon chat test with a mock TMS. Both health routes returned 200. No live shipment changes or AI calls. The demos do not measure intent accuracy or delivery success. |
 | Phase 7 | Codex implemented both opt-in HTTP contracts, signed IDs, safe errors, contract tests and the isolated live verifier. | Real loopback HTTP against Neon and fresh sandbox fixtures verified a Hindi reschedule, one booking after replay and a separate STOP. After this run, additional ambiguous-date and remote-state guards were covered by synthetic tests. Full suite passed 330 tests. Final deployed URL verification remains pending. |
+| Phase 10A | Codex implemented offline replay, stateful mock TMS, scoring, cost tracking, synthetic tests and aggregate reports without changing the engine. | Two complete runs agreed on every non-timing field. 246/300 actions and 191/300 strict outcomes matched. All 351 tests passed. One expected STOP was missed and all 55 address writes failed strict comparison. No live sandbox writes or external model calls. |
