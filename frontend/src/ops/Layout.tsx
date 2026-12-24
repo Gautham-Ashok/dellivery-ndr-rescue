@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import Brand from '../components/common/Brand'
+import { session } from '../services/customer'
 import { api, useData, useRefresh, type Session } from './api'
 
 const nav = [
@@ -97,10 +98,13 @@ export default function Layout() {
   const [menu, setMenu] = useState(false)
   const [password, setPassword] = useState('')
   const login = useMutation({
-    mutationFn: (mode: string) =>
-      mode === 'logout'
+    mutationFn: async (mode: string) => {
+      // Direct visits to /ops may have no browser identity yet. This creates no shipment.
+      if (mode === 'demo') await session()
+      return mode === 'logout'
         ? api('session', undefined, 'DELETE')
-        : api('session', mode === 'operator' ? { mode, password } : { mode }),
+        : api('session', mode === 'operator' ? { mode, password } : { mode })
+    },
     onSettled: async () => {
       setPassword('')
       cache.removeQueries({ queryKey: ['ops'], type: 'inactive' })

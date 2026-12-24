@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test('Two-tab support workflow with real ownership and polling', async ({ page, context }) => {
+test('Two-tab support workflow with real ownership and polling', async ({ page, context, browser }) => {
   test.setTimeout(75000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
@@ -11,6 +11,11 @@ test('Two-tab support workflow with real ownership and polling', async ({ page, 
   await desk.goto('/ops')
   await desk.getByText('Open demo workspace').click()
   await expect(desk.locator('.metrics strong').first()).toHaveText('1')
+  const visitor = await browser.newPage()
+  await visitor.goto('/ops')
+  await visitor.getByText('Open demo workspace').click()
+  await expect(visitor.locator('.metrics strong').first()).toHaveText('0')
+  await visitor.close()
   await desk.getByText('Conversations', { exact: true }).click()
   await desk.locator('.threads button').first().click()
   await desk.getByText('Take over', { exact: true }).click()
@@ -49,6 +54,13 @@ test('Two-tab support workflow with real ownership and polling', async ({ page, 
   await desk.getByText('Overview', { exact: true }).click()
   await expect(desk.locator('.metrics strong').nth(3)).toHaveText('100%')
   await desk.getByText('Shipments', { exact: true }).click()
+  const reference = await desk.locator('td button').first().innerText()
+  await desk.getByLabel('Tracking search').fill(reference.slice(-4))
+  await desk.getByRole('button', { name: 'Search', exact: true }).click()
+  await desk.locator('.filters select').first().selectOption('CUSTOMER_REFUSED')
+  await expect(desk.locator('.blank')).toBeVisible()
+  await desk.locator('.filters select').first().selectOption('CUSTOMER_NOT_REACHABLE')
+  await expect(desk.getByLabel('Next', { exact: true })).toBeDisabled()
   await desk.locator('td button').first().click()
   await expect(desk.locator('.otimeline')).toContainText('Human takeover')
   await desk.screenshot({ path: 'test-results/ops-timeline.png' })

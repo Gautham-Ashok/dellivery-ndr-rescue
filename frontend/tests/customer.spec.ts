@@ -64,7 +64,11 @@ test('Retry an interrupted typed turn and stop', async ({ page }) => {
 
 test('Recover a committed turn if the response disappears', async ({ page }) => {
   await page.goto('/')
+  await page.locator('.scenario').nth(2).click()
+  await page.locator('.langs label[lang="hinglish"]').click()
   await page.locator('.primary').click()
+  await expect(page.locator('main')).toHaveAttribute('lang', 'hinglish')
+  await expect(page.locator('.bubble').first()).toContainText('Kaunsa din')
   const input = page.locator('textarea')
   await input.fill('Tomorrow morning')
   await page.route(
