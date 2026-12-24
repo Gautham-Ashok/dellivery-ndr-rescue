@@ -2,12 +2,12 @@
 import re
 
 HOUSE = r"(?:flat|house|unit|door|plot|h\.?no|no\.?|घर|मकान|फ्लैट|வீடு|வீட்டு எண்|எண்)"
-NEAR = (r"(?:near(?:by)?|opposite|behind|beside|next to|landmark|पास|निशानी|"
+NEAR = (r"(?:near(?:by)?|opposite(?: to)?|across from|in front of|behind|beside|next to|landmark|पास|निशानी|"
         r"लैंडमार्क|அருகில்|அடையாளம்)")
-SUFFIX = (r"(?:ke (?:paas|pas|samne|saamne|peeche)|के (?:पास|सामने|पीछे)|"
-          r"அருகில்|எதிரில்|பின்னால்)")
+SUFFIX = (r"(?:ke (?:bagal mein|paas|pas|samne|saamne|peeche)|के (?:पास|सामने|पीछे)|"
+          r"அருகே|அருகில்|எதிரில்|பின்னால்)")
 CITY = r"(?:city|town|shehar|शहर|நகரம்|ஊர்)"
-PIN = r"(?:pin(?:\s*code)?|पिन(?:\s*कोड)?|பின்கோடு|அஞ்சல் குறியீடு)"
+PIN = r"(?:pin(?:[ -]*code)?|postal code|पिन(?:\s*कोड)?|பின்கோடு|அஞ்சல் குறியீடு)"
 STREET = r"\b(?:road|street|lane|sector|apartments?|avenue|block|nagar|tower|colony|layout)\b|गली|தெரு"
 INTRO = (r"^(?:please\s+)?(?:(?:(?:my|the|correct|new|full|mera|sahi|मेरा|सही|என்|புதிய)\s+)*"
          r"(?:address|line1|pata|पता|முகவரி)|deliver to|send to|it is)"
@@ -32,6 +32,10 @@ def merge_address(previous, text):
         data["pincode"] = pin[1] if len(pins) == 1 else "ambiguous"
         for match in reversed(pins):
             value = value[:match.start()] + value[match.end():]
+        if re.search(r"\d[ -]+\d", text) and re.fullmatch(
+                rf"(?:{PIN}\s*[:=-]?\s*)?[\d -]+", text.strip(), re.I):
+            data["pincode"] = "invalid"
+            return data
         # A PIN correction with an apology or filler must not replace the city.
         if waiting == "pincode" and not re.search(rf"\d|{CITY}|{NEAR}|{SUFFIX}", value, re.I):
             return data

@@ -19,7 +19,7 @@ from ..services.privacy import redact
 from ..services.protection import ProtectionError
 from .address_parser import merge_address, missing
 from .date_parser import alternatives, date_problem
-from .intents import Intent, interpret, stop_requested
+from .intents import Intent, indirect, interpret, stop_requested
 from .openai_interpreter import Interpreter, eligible
 from .templates import LANG, TEXT, say
 from .turns import clear, handoff, latest, lock_chat, minutes, reply, resolve, save, suppressed
@@ -210,8 +210,11 @@ class Orchestrator:
                             clear(chat)
                             chat.state = "awaiting_reply"
                             db.flush()
-                            work = "interpret", (context, chat.version, kind, data, now)
+                            local = indirect(parsed, text, now)
+                            work = "interpret", (context, chat.version, kind, data, now, local)
                         else:
+                            if chat.proposed_action != "address_update" and chat.ndr.reason_code != "ADDRESS_ISSUE":
+                                parsed = indirect(parsed, text, now)
                             work = self._turn(db, service, case, chat, parcel, parsed, text)
                     except (OperationError, ProtectionError):
                         handoff(chat, now)
@@ -229,8 +232,13 @@ class Orchestrator:
                 return silent()
             return self.finish(service, case, value)
 
-    def _assisted(self, service, case, context, version, kind, data, now):
+    def _assisted(self, service, case, context, version, kind, data, now, local):
         suggestion = self.interpreter.suggest(context, now)
+        # Do not present a model proposal that contradicts locally extracted details.
+        if suggestion and local.intent in (Intent.RESCHEDULE, Intent.SWITCH_PREPAID):
+            if (suggestion.intent != local.intent or (local.day and suggestion.day != local.day)
+                    or (local.slot and suggestion.slot != local.slot)):
+                suggestion = None
         with self.sessions.begin() as db:
             current, chat, parcel = lock_chat(db, case.conversation_id)
             if (current != case or chat.version != version or chat.owner != "agent"

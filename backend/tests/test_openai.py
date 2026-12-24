@@ -169,6 +169,14 @@ def test_stale_inference(chat, event):
         assert bool(run.chat().pending_confirmation_id) == (event == "correction")
 
 
+def test_conflicting_model_slot_never_becomes_proposal(chat):
+    run, mock = chat
+    mock.answer.update(slot="evening")
+    run.send(AMBIGUOUS)
+    run.send("yes")
+    assert len(mock.calls) == 1 and not run.writes and not run.chat().pending_confirmation_id
+
+
 def test_correction(chat):
     run, mock = chat
     run.send("Tomorrow morning")

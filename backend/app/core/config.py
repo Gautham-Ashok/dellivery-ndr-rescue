@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     poll_batch_size: int = Field(5, ge=1, le=20)
     recovery_enabled: bool = False
     reminders_enabled: bool = False
+    reminder_interval_seconds: int = Field(60, ge=10)
     recovery_interval_seconds: int = Field(60, ge=10)
     recovery_batch_size: int = Field(5, ge=1, le=20)
     openai_api_key: SecretStr | None = None
@@ -49,6 +50,10 @@ class Settings(BaseSettings):
     frontend_url: AnyHttpUrl = "http://localhost:5173"
     reminder_delay_minutes: NonNegativeInt | None = None
     handoff_delay_minutes: NonNegativeInt | None = None
+
+    @property
+    def production(self) -> bool:
+        return self.app_env.strip().lower() in ("production", "prod")
 
     @field_validator("frontend_url")
     @classmethod

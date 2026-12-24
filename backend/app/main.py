@@ -39,6 +39,8 @@ def create_app(settings: Settings) -> FastAPI:
         description="API liveness and PostgreSQL readiness for Dellivery NDR Rescue.",
         version=settings.app_version,
         lifespan=lifespan,
+        redirect_slashes=not settings.production,
+        openapi_url=None if settings.production else "/openapi.json",
         debug=False,
     )
     api.state.database = Database(settings)
@@ -48,14 +50,21 @@ def create_app(settings: Settings) -> FastAPI:
     @api.middleware("http")
     async def safe_errors(request: Request, call_next):
         try:
-            return await call_next(request)
+            response = await call_next(request)
         except Exception:
             logger.error("Unhandled API request failure")
-            return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+            response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
+        if settings.production:
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Frame-Options"] = "DENY"
+            if request.url.path.startswith("/api/"):
+                response.headers["Cache-Control"] = "no-store"
+        return response
 
     api.add_middleware(
         CORSMiddleware,
-        allow_origins=[str(settings.frontend_url).rstrip("/")],
+        allow_origins=[] if settings.production else [str(settings.frontend_url).rstrip("/")],
         allow_methods=["GET"],
     )
     api.include_router(health_router)

@@ -28,7 +28,10 @@ class PrivateRoute(APIRoute):
                 if request.method != "GET":
                     # A custom header requires preflight. CORS never permits cross-origin writes.
                     origin = request.headers.get("origin")
-                    allowed = str(request.app.state.settings.frontend_url).rstrip("/")
+                    settings = request.app.state.settings
+                    allowed = str(settings.frontend_url).rstrip("/")
+                    if settings.production and (not allowed.startswith("https://") or origin != allowed):
+                        raise HTTPException(403, "forbidden")
                     if (request.headers.get("x-rescuedesk") != "1"
                             or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
                             or (origin and origin not in (allowed, str(request.base_url).rstrip("/")))):
@@ -61,7 +64,7 @@ def get_bot(request: Request):
 
 
 def browser(request: Request, response: Response):
-    secure = request.app.state.settings.app_env.lower() in ("production", "prod") or request.url.scheme == "https"
+    secure = request.app.state.settings.production or request.url.scheme == "https"
     name = "__Host-rescuedesk" if secure else "rescuedesk"
     token = request.cookies.get(name, "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):

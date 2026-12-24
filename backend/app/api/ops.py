@@ -27,7 +27,7 @@ class Scope:
 
 
 def cookie(request):
-    secure = request.url.scheme == "https" or request.app.state.settings.app_env.lower() in ("production", "prod")
+    secure = request.url.scheme == "https" or request.app.state.settings.production
     return ("__Host-ops" if secure else "ops"), secure
 
 

@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: rescuedesk
+    runtime: docker
+    plan: free
+    region: singapore
+    numInstances: 1
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 300
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FRONTEND_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
+      - key: PAYLOAD_ENCRYPTION_KEY
+        sync: false
+      - key: IDENTITY_HMAC_KEY
+        sync: false
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: OPENAI_ENABLED
+        value: "false"
+      - key: POLLING_ENABLED
+        value: "false"
+      - key: REMINDERS_ENABLED
+        value: "true"
+      - key: REMINDER_INTERVAL_SECONDS
+        value: "360"
+      - key: RECOVERY_ENABLED
+        value: "true"
+      - key: RECOVERY_INTERVAL_SECONDS
+        value: "360"

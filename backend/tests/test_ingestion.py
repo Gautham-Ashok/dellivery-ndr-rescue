@@ -256,10 +256,34 @@ def test_shutdown(env):
     jobs.start()
     assert not jobs.threads
     env.settings.polling_enabled = env.settings.recovery_enabled = True
+    env.settings.reminders_enabled = True
     jobs.start()
     jobs.close()
-    assert len(jobs.threads) == 2 and not any(t.is_alive() for t in jobs.threads)
+    assert len(jobs.threads) == 3 and not any(t.is_alive() for t in jobs.threads)
+    with jobs.capacity, jobs.capacity:
+        assert not jobs.capacity.acquire(blocking=False)
     assert not env.server.seen
+
+
+def test_cold_start_and_idle_intervals(env, monkeypatch):
+    from unittest.mock import Mock
+
+    jobs = Workers(env.intake)
+    env.settings.reminders_enabled = env.settings.recovery_enabled = True
+    env.settings.reminder_interval_seconds = env.settings.recovery_interval_seconds = 360
+    thread = Mock()
+    monkeypatch.setattr("backend.app.services.workers.Thread", thread)
+    jobs.start()
+    assert thread.call_count == 2
+    for call in thread.call_args_list:
+        _, interval, first_delay = call.kwargs["args"]
+        assert (interval, first_delay) == (360, 60)
+    jobs.stop.wait = Mock(side_effect=[False, False, True])
+    cycle = Mock()
+    jobs._loop(cycle, interval, first_delay)
+    assert cycle.call_count == 2
+    assert [c.args[0] for c in jobs.stop.wait.call_args_list] == [60, 360, 360]
+    jobs.close()
 
 
 def pending(env):

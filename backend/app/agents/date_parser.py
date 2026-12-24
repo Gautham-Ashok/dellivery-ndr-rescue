@@ -18,14 +18,14 @@ DAYS = (
 )
 RELATIVE = (
     (-1, "yesterday|बीता कल|நேற்று"),
-    (2, "day after tomorrow|parso[n]?|परसों|நாளை மறுநாள்|நாளை மறுதினம்"),
+    (2, "day after tomorrow|day after next|parso[n]?|परसों|நாளை மறுநாள்|நாளை மறுதினம்"),
     (1, "tomorrow|tmrw|kal|कल|நாளை"),
     (0, "today|aaj|आज|இன்று|இன்னைக்கு"),
 )
 SLOTS = {
     "morning": "morning|subah|subha|सुबह|காலை",
     "afternoon": "afternoon|noon|dopahar|dophar|दोपहर|மதியம்",
-    "evening": "evening|shaam|sham|शाम|மாலை",
+    "evening": "evening|after sunset|sunset ke baad|suraj dhalne ke baad|सूर्यास्त के बाद|சாயங்கால|shaam|sham|शाम|மாலை",
 }
 
 
@@ -38,11 +38,13 @@ def pattern(words):
     return rf"(?<![a-z])(?:{words})(?![a-z])"
 
 
-def parse(text, now):
+def parse(text, now, *, indirect=False):
     today = now.astimezone(IST).date()
     text = normalize(text)
     dates = set()
     for offset, words in RELATIVE:
+        if indirect and offset == 1:
+            words += "|next day|agle din|agley din|अगले दिन|அடுத்த நாள்"
         if re.search(pattern(words), text):
             dates.add(today + timedelta(days=offset))
             text = re.sub(pattern(words), " ", text)
@@ -68,7 +70,11 @@ def parse(text, now):
                 dates.add(date(int(match[3] or today.year), month, int(match[1] or match[2])))
     except (ValueError, OverflowError):
         return "invalid", None
-    slots = [s for s, words in SLOTS.items() if re.search(pattern(words), text)]
+    options = SLOTS.copy()
+    if indirect:
+        options["morning"] += "|before lunch|savere|sawere|सवेरे|सवेरा|முற்பகல்|முற்பகலில்"
+        options["afternoon"] += "|after lunch|lunch ke baad|लंच के बाद|மதிய உணவுக்குப் பிறகு"
+    slots = [s for s, words in options.items() if re.search(pattern(words), text)]
     day = next(iter(dates)).isoformat() if len(dates) == 1 else "invalid" if dates else None
     slot = slots[0] if len(slots) == 1 else "invalid" if slots else None
     return day, slot

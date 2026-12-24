@@ -24,7 +24,7 @@ psycopg[binary]==3.3.10
 alembic==1.20.1
 Mako==1.4.3
 MarkupSafe==3.0.4
-tzdata==2026.6 ; sys_platform == "win32"
+tzdata==2026.6
 
 # Runtime dependencies tested on Python 3.12
 annotated-doc==0.0.7

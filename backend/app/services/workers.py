@@ -2,7 +2,7 @@
 
 import logging
 from collections import deque
-from threading import Event, Lock, Thread
+from threading import BoundedSemaphore, Event, Lock, Thread
 
 from sqlalchemy import or_, select
 
@@ -25,6 +25,8 @@ class Workers:
         self.settings = intake.settings
         self.sessions = intake.sessions
         self.stop = Event()
+        # At most two background jobs can borrow from the three-connection pool.
+        self.capacity = BoundedSemaphore(2)
         self.threads = []
         self.poll_lock = Lock()
         self.recovery_lock = Lock()
@@ -137,10 +139,14 @@ class Workers:
                              sanitized_summary="Protected credential or snapshot unavailable",
                              occurred_at=self.intake.clock()))
 
-    def _loop(self, job, interval):
-        while not self.stop.wait(interval):
+    def _loop(self, job, interval, first_delay):
+        delay = first_delay
+        while not self.stop.wait(delay):
+            delay = interval
             try:
-                job()
+                with self.capacity:
+                    if not self.stop.is_set():
+                        job()
             except Exception:
                 logger.warning("Background cycle incomplete")
 
@@ -152,12 +158,15 @@ class Workers:
         if self.settings.recovery_enabled:
             digest(self.settings, "configuration", "check")
         for enabled, job, interval in (
-            (self.settings.reminders_enabled, Reminders(self.intake, self.stop).process, 60),
+            (self.settings.reminders_enabled, Reminders(self.intake, self.stop).process,
+             self.settings.reminder_interval_seconds),
             (self.settings.polling_enabled, self.poll, self.settings.poll_interval_seconds),
             (self.settings.recovery_enabled, self.recover, self.settings.recovery_interval_seconds),
         ):
             if enabled:
-                thread = Thread(target=self._loop, args=(job, interval))
+                # Resume overdue work within the first minute after a cold start.
+                first_delay = interval if job == self.poll else min(60, interval)
+                thread = Thread(target=self._loop, args=(job, interval, first_delay))
                 thread.start()
                 self.threads.append(thread)
 

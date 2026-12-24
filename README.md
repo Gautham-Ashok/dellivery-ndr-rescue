@@ -24,6 +24,19 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
+**Phase 11B** targets [Render Free with Neon](docs/deployment_render.md).
+Use the root [Blueprint](render.yaml) or the manual dashboard instructions.
+The [Railway deployment](docs/deployment.md) remains an alternative. Docker
+and the public service still need verification. Use the deterministic engine
+for judging. See the [hybrid review](docs/evaluation_review.md).
+
+Render probes `/health` without waking Neon. Check `/health/ready` manually.
+The Free profile scans for reminders and recovery after the first minute
+and every six minutes after each cycle. Work can resume from Neon after
+sleep, but reminder, handoff and recovery deadlines cannot be guaranteed.
+Review pending operations before enabling recovery. No deployment runs a
+database migration automatically on application startup.
+
 **Phase 8 adds RescueDesk**, a mobile and desktop customer chat for five
 sandbox delivery scenarios. Customers can use English, Hinglish, Hindi or
 Tamil. **Phase 9 adds the operations console** with case search, handoff,
@@ -313,10 +326,22 @@ The [saved offline replay](evals/results/challenge_deterministic.json) reproduce
 matched 6/15, Hindi 8/15 and Tamil 9/15. The separate strict write check passed
 9/24, including two verified provisional rescues. It recorded zero incorrect
 modifications, duplicate bookings, unauthorized promises or evaluation errors.
-**Safety issue before deployment** — one of four expected opt-outs was missed.
-The English turn produced an unknown intent, one reply and no suppression.
-Fix and independently retest this local rule in a separate change. The optional
-model cannot authorize STOP. No paid hybrid score has been measured yet.
+The original parser missed an English communication opt-out. The developer's
+[live hybrid pass](docs/evaluation_hybrid.md) reached 35/60 and missed the
+same STOP. It also recorded one incorrect modification. Leave AI disabled.
+
+**Phase 10C** recognizes more channel-specific stop commands, indirect dates,
+meal-relative slots, digital payment requests, ownership disputes, fee waivers
+and requests for staff. Corrections invalidate old proposals. A conflicting
+model suggestion leads to clarification. Landmark and postal labels stay local.
+Address completion still requires serviceability and confirmation.
+
+The [new offline results](evals/results/challenge_10c.json) matched 60/60
+final routes, 15/15 per language, 24/24 strict write targets and 12/12 bookings.
+All four STOP cases passed. No incorrect modifications, duplicates or promises
+were recorded. The [supplied replay](docs/evaluation_deterministic_10c.md)
+retained 300/300 strict outcomes. These are regression results on analyzed
+examples. The revised hybrid path has only been tested with mocks.
 
 From the repository root, either of these PowerShell commands runs offline.
 The first is the unchanged original scorer. The second also verifies both
@@ -388,8 +413,7 @@ passed. Usage was available for every request.
 | 3 | 5/5 | 5/5 | 1,931 | 155 | $0.0010204 | PASS |
 
 These repeated checks verify routing on five known cases. They cannot establish
-accuracy on unfamiliar requests. **The 60-conversation hybrid benchmark remains
-pending.** The 29/60 result above measures the deterministic engine alone.
+accuracy on unfamiliar requests. The separate 60-case comparison is above.
 
 **First live run — failed the five-route acceptance check.** The developer
 ran five fictional cases. Each passed the privacy gate and reserved budget
@@ -914,7 +938,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
 - **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
 - **Phase 6B.2** — Add optional model-assisted interpretation. Controlled live checks progressed from 2/5 to 3/5 to 5/5.
-- **Phase 10B** — Reproduce the frozen baseline and prepare the paired runner. Paid comparison remains pending.
+- **Phases 10B–10C** — Reviewed the paid comparison and reran both offline suites.
+- **Phase 11A** — Prepared the image recipe, production checks and release guide.
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
@@ -948,3 +973,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 8 | Codex implemented RescueDesk, the cookie-bound customer API, demo reservations and browser fixtures. It applied the additive migration and corrected mobile layout and response-loss handling. | The first full run had one PostgreSQL failure. The complete rerun passed 505 tests. Seven Chrome tests passed with mock TMS at four viewport widths. TypeScript, ESLint, the production build and a read-only PostgreSQL session check passed. No live shipment or paid model calls for this phase. |
 | Phase 9 | Codex built the scoped operations API, dashboard, support inbox, review queue, policy editor and customer synchronization. It reviewed screenshots and corrected tie ordering in the shipment timeline. | 513 backend tests passed, including rollback-only PostgreSQL checks. Eight Chrome tests passed using an isolated database and mock TMS. The two-tab flow covered takeover, operator delivery, release, resumed automation and STOP. TypeScript, ESLint and the production build passed. No paid calls or live shipment changes. |
 | Phase 10B | Codex added the checksum-guarded paired evaluation runner, spend limits, aggregate reports, cost calculator and offline regression tests. | The original scorer and new runner both measured 29/60. One English opt-out was missed. All 524 backend tests passed using mocked AI and isolated PostgreSQL checks. No paid evaluation, live TMS writes or engine changes. |
+| Phase 10B.1 | The developer ran the live hybrid comparison. Codex reviewed the saved aggregates. | 29/60 → 35/60, one missed STOP in each arm and one incorrect hybrid modification. Estimated model spend $0.001834. |
+| Phase 10C | Codex extended multilingual interpretation and safety tests and checked model disagreement. | Offline 60/60 synthetic and 300/300 supplied strict outcomes after studying both sets. Historical reports and scoring preserved. No new paid calls. |
+| Phase 11A | Codex prepared the two-stage image, production browser controls, worker capacity limit and deployment guide. | The initial HTTP cookie test expected validation before authentication. After testing both HTTP and HTTPS, 562 backend tests passed including PostgreSQL and compiled assets. Eight Chrome tests passed. Docker unavailable. No deployment. |
+| Phase 11B | Codex checked the Render Blueprint against the published schema, added configurable reminder scans, tested cold-start timing and HTTPS origin isolation, and documented manual migrations. | Neon matched 8a0c430ae121 in a read-only transaction. 563 backend and eight Chrome tests passed. Local Uvicorn startup and shutdown passed. No Docker build, external deployment, paid AI requests or live shipment changes. |

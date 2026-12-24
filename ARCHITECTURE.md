@@ -257,7 +257,37 @@ Hinglish and Tamil produced prepaid proposals, and English human assistance
 transferred ownership. The verifier required zero shipment writes. All usage
 was known, totaling 1,931 input tokens and 155 output tokens at an estimated
 $0.0010204. The repeated cases cannot isolate which change helped or measure
-generalization. The separate 60-conversation hybrid evaluation remains pending.
+generalization. The later [hybrid review](docs/evaluation_review.md) records
+35/60 routes and a wrong modification. Keep AI off for judging.
+
+### Phase 10C interpretation boundaries
+
+Communication opt-outs run under the existing tenant and conversation locks
+before ownership, confirmation or model routing. The persisted tenant and
+customer fingerprint prevents later outreach. Recognition now ties cessation
+verbs to communication channels and scopes negation to the relevant request.
+For indirect wording the local fallback extracts relative timing and payment
+preferences. If inference runs, compare its suggestion with locally recognized
+timing and action before offering a proposal. Disagreement prompts clarification.
+Only the current encrypted proposal can be confirmed. The frozen observer sees
+the first parse before the fallback, so its intent proxy (32/44) can disagree
+with final route correctness (60/60). Neither score measures unseen accuracy.
+
+### Railway process boundaries
+
+The [release guide](docs/deployment.md) configures one process and replica.
+FastAPI serves the compiled shell on explicit React paths and static assets
+under /assets. Unknown APIs retain JSON errors. Production disables automatic
+slash redirects, public schema pages and cross-origin reads. Browser writes
+need the configured HTTPS Origin and custom header. Production cookies remain
+Secure even on the internal HTTP hop. Public evaluator routes keep their
+separate signed capability checks and require no browser session.
+
+The lifespan starts only enabled jobs and joins them before pool disposal.
+A two-permit semaphore keeps the three scheduled jobs from simultaneously
+occupying all three database connections. The TMS limiter also reserves
+foreground capacity. Shutdown waits for current bounded work. A forced stop
+can leave a lease for recovery. Never retry with a replacement operation key.
 
 ### Cost accounting
 

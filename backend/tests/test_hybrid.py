@@ -51,7 +51,8 @@ def test_frozen_paired_replay_and_report(model, monkeypatch):
     assisted = hybrid.run(cohort, adapter)
     assert seen[:60] == seen[60:] == list(cohort)
     a,b = summarize(baseline), summarize(assisted)
-    assert a["correct"] == 29 and a["routing"]["requests"] == 0
+    assert a["correct"] == 60 and a["routing"]["requests"] == 0
+    assert a["stop_violations"] == a["incorrect_modifications"] == a["duplicates"] == 0
     assert a["routing"]["evaluation_errors"] == b["routing"]["evaluation_errors"] == 0
     assert 0 < len(provider.calls) == b["routing"]["requests"] <= 60
     assert b["routing"]["privacy_blocked"] > 0
@@ -92,13 +93,15 @@ def test_incomplete_runs_are_not_verified():
     assert hybrid.coverage(stats, 3) == "partial"
 
 
-def test_provider_budget_and_fresh_database(model):
+@pytest.mark.parametrize("request_text,offline_writes", [(AMBIGUOUS, 1), ("Come next day early", 0)])
+def test_provider_budget_and_fresh_database(model, request_text, offline_writes):
     adapter, provider = model
-    case = scenario(AMBIGUOUS,"yes")
+    case = scenario(request_text,"yes")
     before = hybrid.evaluate_one(case)[0]
     assisted, _, notes, _ = hybrid.evaluate_one(case,adapter)
     after = hybrid.evaluate_one(case)[0]
-    assert before.steps == after.steps and not before.writes and not after.writes
+    assert before.steps == after.steps
+    assert len(before.writes) == len(after.writes) == offline_writes
     assert assisted.outcome == "reattempt" and len(assisted.writes)==1
     assert notes["accepted"] == len(provider.calls) == 1
     with adapter.budget.sessions() as db:

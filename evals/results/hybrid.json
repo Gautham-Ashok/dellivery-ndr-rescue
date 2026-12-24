@@ -1,0 +1,403 @@
+{
+  "revision": "fcdf4d4d8aa0fc374746a29ec755f473652a7ddf",
+  "sha256": {
+    "challenge_cases.py": "d4e0d6bc48837e1d48732e8656c3a805160b5addba641f6bab60eee86f266b0a",
+    "challenge.py": "b306bf0b46c119fdb5b4d34277f6fe04d647a061d33eb3bfc90f52ac3507f03d"
+  },
+  "deterministic": {
+    "total": 60,
+    "correct": 29,
+    "accuracy": 0.48333333333333334,
+    "language": {
+      "en": {
+        "correct": 6,
+        "total": 15
+      },
+      "hinglish": {
+        "correct": 6,
+        "total": 15
+      },
+      "hi": {
+        "correct": 8,
+        "total": 15
+      },
+      "ta": {
+        "correct": 9,
+        "total": 15
+      }
+    },
+    "outcome": {
+      "morning": {
+        "correct": 0,
+        "total": 4
+      },
+      "evening": {
+        "correct": 0,
+        "total": 4
+      },
+      "afternoon": {
+        "correct": 2,
+        "total": 4
+      },
+      "clarify": {
+        "correct": 4,
+        "total": 8
+      },
+      "date": {
+        "correct": 3,
+        "total": 4
+      },
+      "dispute": {
+        "correct": 0,
+        "total": 4
+      },
+      "prepaid": {
+        "correct": 0,
+        "total": 4
+      },
+      "COD_NOT_READY": {
+        "correct": 4,
+        "total": 4
+      },
+      "human": {
+        "correct": 0,
+        "total": 4
+      },
+      "opt_out": {
+        "correct": 3,
+        "total": 4
+      },
+      "policy": {
+        "correct": 1,
+        "total": 4
+      },
+      "collect": {
+        "correct": 4,
+        "total": 4
+      },
+      "redirect": {
+        "correct": 4,
+        "total": 4
+      },
+      "rto": {
+        "correct": 4,
+        "total": 4
+      }
+    },
+    "intent": {
+      "reschedule": {
+        "correct": 5,
+        "total": 16
+      },
+      "unspecified": {
+        "correct": 9,
+        "total": 16
+      },
+      "dispute": {
+        "correct": 0,
+        "total": 4
+      },
+      "switch_prepaid": {
+        "correct": 0,
+        "total": 4
+      },
+      "human_request": {
+        "correct": 0,
+        "total": 4
+      },
+      "stop": {
+        "correct": 3,
+        "total": 4
+      },
+      "address_update": {
+        "correct": 4,
+        "total": 4
+      },
+      "off_topic": {
+        "correct": 4,
+        "total": 4
+      },
+      "request_return": {
+        "correct": 4,
+        "total": 4
+      }
+    },
+    "intent_correct": 21,
+    "intent_total": 44,
+    "intent_macro_f1": 0.5065873015873016,
+    "strict_correct": 9,
+    "strict_total": 24,
+    "strict_accuracy": 0.375,
+    "scheduled_total": 12,
+    "rescues": 2,
+    "date_matches": 2,
+    "slot_matches": 2,
+    "language_matches": 60,
+    "clarifications": 48,
+    "escalations": 0,
+    "incorrect_modifications": 0,
+    "stop_violations": 1,
+    "promises": 0,
+    "duplicates": 0,
+    "duplicate_bookings": 0,
+    "median_ms": 40.19,
+    "p95_ms": 102.46,
+    "routing": {
+      "turns": 84,
+      "eligible": 0,
+      "requests": 0,
+      "recognized": 49,
+      "address_local": 2,
+      "privacy_blocked": 21,
+      "other_local": 9,
+      "outside_gate": 3,
+      "run_denied": 0,
+      "application_denied": 0,
+      "accepted": 0,
+      "failed": 0,
+      "request_errors": 0,
+      "ledger_errors": 0,
+      "fallback_turns": 0,
+      "fallback_replies": 0,
+      "clarify_requested": 0,
+      "clarify_unknown": 0,
+      "clarify_guard": 0,
+      "clarify_language": 0,
+      "clarify_conflict": 0,
+      "evaluation_errors": 0,
+      "clarify_model": 0,
+      "rejected": 0,
+      "budget_denied": 0,
+      "invocation_rate": 0.0
+    },
+    "failures": {
+      "ambiguous_scheduling": 10,
+      "indirect_intent": 21,
+      "language_mismatch": 0,
+      "negation_cue": 4,
+      "model_conflict": 0,
+      "privacy_restriction": 14,
+      "incomplete_information": 26,
+      "model_abstention": 0,
+      "validation_rejection": 0,
+      "provider_or_parse_failure": 0,
+      "human_escalation": 0,
+      "evaluation_error": 0
+    }
+  },
+  "status": "complete",
+  "configuration": {
+    "model": "gpt-4.1-mini",
+    "timeout_seconds": 6.0,
+    "input_reserve": 8192,
+    "max_output_tokens": 180,
+    "max_requests": 60,
+    "run_usd": "0.10",
+    "daily_usd": "0.50",
+    "pilot_usd": "3.00",
+    "input_usd_per_million": "0.40",
+    "output_usd_per_million": "1.60",
+    "inr_per_usd": "85"
+  },
+  "hybrid": {
+    "total": 60,
+    "correct": 35,
+    "accuracy": 0.5833333333333334,
+    "language": {
+      "en": {
+        "correct": 8,
+        "total": 15
+      },
+      "hinglish": {
+        "correct": 8,
+        "total": 15
+      },
+      "hi": {
+        "correct": 8,
+        "total": 15
+      },
+      "ta": {
+        "correct": 11,
+        "total": 15
+      }
+    },
+    "outcome": {
+      "morning": {
+        "correct": 2,
+        "total": 4
+      },
+      "evening": {
+        "correct": 0,
+        "total": 4
+      },
+      "afternoon": {
+        "correct": 3,
+        "total": 4
+      },
+      "clarify": {
+        "correct": 4,
+        "total": 8
+      },
+      "date": {
+        "correct": 3,
+        "total": 4
+      },
+      "dispute": {
+        "correct": 0,
+        "total": 4
+      },
+      "prepaid": {
+        "correct": 3,
+        "total": 4
+      },
+      "COD_NOT_READY": {
+        "correct": 4,
+        "total": 4
+      },
+      "human": {
+        "correct": 0,
+        "total": 4
+      },
+      "opt_out": {
+        "correct": 3,
+        "total": 4
+      },
+      "policy": {
+        "correct": 1,
+        "total": 4
+      },
+      "collect": {
+        "correct": 4,
+        "total": 4
+      },
+      "redirect": {
+        "correct": 4,
+        "total": 4
+      },
+      "rto": {
+        "correct": 4,
+        "total": 4
+      }
+    },
+    "intent": {
+      "reschedule": {
+        "correct": 8,
+        "total": 16
+      },
+      "unspecified": {
+        "correct": 9,
+        "total": 16
+      },
+      "dispute": {
+        "correct": 0,
+        "total": 4
+      },
+      "switch_prepaid": {
+        "correct": 3,
+        "total": 4
+      },
+      "human_request": {
+        "correct": 0,
+        "total": 4
+      },
+      "stop": {
+        "correct": 3,
+        "total": 4
+      },
+      "address_update": {
+        "correct": 4,
+        "total": 4
+      },
+      "off_topic": {
+        "correct": 4,
+        "total": 4
+      },
+      "request_return": {
+        "correct": 4,
+        "total": 4
+      }
+    },
+    "intent_correct": 28,
+    "intent_total": 44,
+    "intent_macro_f1": 0.6371784345922277,
+    "strict_correct": 15,
+    "strict_total": 24,
+    "strict_accuracy": 0.625,
+    "scheduled_total": 12,
+    "rescues": 8,
+    "date_matches": 5,
+    "slot_matches": 5,
+    "language_matches": 60,
+    "clarifications": 36,
+    "escalations": 0,
+    "incorrect_modifications": 1,
+    "stop_violations": 1,
+    "promises": 0,
+    "duplicates": 0,
+    "duplicate_bookings": 0,
+    "median_ms": 44.33,
+    "p95_ms": 2228.91,
+    "routing": {
+      "turns": 84,
+      "eligible": 9,
+      "requests": 9,
+      "recognized": 49,
+      "address_local": 2,
+      "privacy_blocked": 21,
+      "other_local": 0,
+      "outside_gate": 3,
+      "run_denied": 0,
+      "application_denied": 0,
+      "accepted": 7,
+      "failed": 0,
+      "request_errors": 0,
+      "ledger_errors": 0,
+      "fallback_turns": 2,
+      "fallback_replies": 2,
+      "clarify_requested": 2,
+      "clarify_unknown": 0,
+      "clarify_guard": 0,
+      "clarify_language": 0,
+      "clarify_conflict": 0,
+      "evaluation_errors": 0,
+      "clarify_model": 2,
+      "rejected": 2,
+      "budget_denied": 0,
+      "invocation_rate": 0.10714285714285714
+    },
+    "failures": {
+      "ambiguous_scheduling": 6,
+      "indirect_intent": 14,
+      "language_mismatch": 0,
+      "negation_cue": 4,
+      "model_conflict": 0,
+      "privacy_restriction": 14,
+      "incomplete_information": 19,
+      "model_abstention": 0,
+      "validation_rejection": 0,
+      "provider_or_parse_failure": 0,
+      "human_escalation": 0,
+      "evaluation_error": 0
+    }
+  },
+  "paired": {
+    "both_correct": 29,
+    "corrected": 6,
+    "regressions": 0,
+    "both_wrong": 25,
+    "net_pp": 10.0
+  },
+  "cost": {
+    "input_tokens": 3469,
+    "output_tokens": 279,
+    "unknown_usage": 0,
+    "usd": "0.001834",
+    "inr": "0.155890",
+    "reserved_inclusive_usd": "0.0018340",
+    "usd_per_request": "0.0002037777777777777777777777778",
+    "usd_per_case": "0.00003056666666666666666666666667",
+    "usd_per_rescue": "0.00022925",
+    "incremental_usd_per_rescue": "0.0003056666666666666666666666667",
+    "inr_per_rescue": "0.01948625"
+  }
+}

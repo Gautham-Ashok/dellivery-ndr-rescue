@@ -38,25 +38,26 @@ LANGUAGES = {"en": "english|अंग्रेजी|ஆங்கிலம்", 
              "hi": "hindi|हिंदी|हिन्दी", "ta": "tamil|தமிழ்"}
 YES = (r"(?:yes|yeah|yep|sure|ok(?:ay)?|correct|confirmed?|confirm|haan?|han|ji haan|"
        r"theek hai|thik hai|हाँ|हां|जी|ठीक है|सही है|ஆம்|ஆமாம்|சரி|sari|ok ji)"
-       r"(?:[ ,]+(?:please|correct|yes|confirm|go ahead|do it|that's right|that's correct|"
+       r"(?:[ ,]+(?:please|ji|correct|yes|confirm|go ahead|do it|that's right|that's correct|"
        r"kar do|kardo|sahi hai|theek hai|ठीक है|सही है|कर दो|कर दें|சரி|செய்யுங்கள்|தான்))*")
 
 
 def stop_requested(text):
     # Normalize command text only. Keep address data in its original script.
     t = normalize(unicodedata.normalize("NFKC", text)).strip(" ,.!।?:;…-")
-    t = re.sub(r"\b(?:don't|do not|dont|never)\s+(?:please )?(?:stop|unsubscribe|opt out)\b", "", t)
-    t = re.sub(r"band mat (?:karo|karna)|बंद मत करो|நிறுத்த வேண்டாம்", "", t)
-    channel = (r"(?:messages?|messaging|msgs?|texts?|texting|calls?|calling|contact(?:ing)?|"
+    t = re.sub(r"\b(?:don't|do not|dont|never)\s+(?:please )?(?:stop|discontinue|cease|end|disable|unsubscribe|opt[ -]?out)\b", "", t)
+    t = re.sub(r"band mat (?:karo|karna|kijiye)|बंद मत (?:करो|करें)|நிறுத்த வேண்டாம்", "", t)
+    channel = (r"(?:communications?|messages?|messaging|msgs?|texts?|texting|calls?|calling|contact(?:ing)?|"
                r"sms|notifications?|updates?|chat|whatsapp|मैसेज|संदेश|कॉल|संपर्क|"
-               r"செய்தி|மெசேஜ்|தொடர்பு|அழைப்பு)")
+               r"செய்தி|மெசேஜ்|தொடர்பு|அழைப்பு)(?![a-z])")
     return bool(re.search(
         r"\bunsubscribe\b|\bopt[ -]?out\b|remove me from (?:this|your) list|"
         r"^(?:please )?stop(?: please| now| thanks)?$|^stop[.!।;:]|"
-        rf"\bstop\s+(?:(?:all|sending|me|these|the|your|my|delivery|further|any|more) )*{channel}|"
+        rf"\b(?:stop|discontinue|cease|end|disable)\s+(?:(?:all|sending|me|these|future|such|order|the|your|my|delivery|further|any|more) )*{channel}|"
         rf"(?:don't|dont|do not|never|no more) (?:ever |send |me |any |more |these )*{channel}|"
-        rf"{channel}.{{0,25}}(?:mat |band |बंद|मत|न भेज|வேண்டாம்|நிறுத்த|அனுப்பாத|கொள்ளாத)|"
-        rf"(?:band|mat|बंद|मत).{{0,12}}{channel}|"
+        rf"(?<![a-z]){channel}\s*(?:bilkul |ab |aur |karna |bhejna |बिल्कुल |भेजना |करना |எதுவும் |அனுப்புவது )*"
+        r"(?:mat (?:bhej|kar|kij)|band\b|बंद|मत (?:भेज|कर|कीज)|न भेज|வேண்டாம்|நிறுத்த|அனுப்பாத|கொள்ளாத)|"
+        rf"(?:band karo|mat bhejo|बंद करें|मत भेजो)\s+{channel}|"
         r"\bstop\b.{0,24}bhej\w* band|^(?:bas |ab )?(?:band karo|बंद करो|நிறுத்துங்கள்)$|"
         r"(?:मैसेज|संदेश|कॉल) न करें|அழைக்காத", t))
 
@@ -83,8 +84,8 @@ def return_intent(t):
     """Scope negation to the action. Disputing ownership alone needs clarification."""
     if re.search(r"(?:don't|dont|do not|not|never|no) (?:want to |please |ever |wish to |to )*"
                  r"(?:return|cancel|send (?:it )?back)|"
-                 r"(?:cancel|return|रद्द|वापस).{0,10}(?:mat|नहीं|मत|nahi)|"
-                 r"(?:mat|मत) (?:cancel|return|रद्द|वापस)|"
+                 r"(?:cancel|return|wapas|vapas|रद्द|वापस).{0,10}(?:mat|नहीं|मत|nahi)|"
+                 r"(?:mat|मत) (?:cancel|return|wapas|vapas|रद्द|वापस)|"
                  r"(?:திருப்பி|ரத்து).{0,16}(?:வேண்டாம்|செய்யாத|அனுப்பாத)|"
                  r"(?:still want|keep my order|change (?:the )?delivery time)|"
                  r"(?:cancel|return).*(?:deliver (?:it )?instead|reschedule|change (?:the )?slot)", t):
@@ -98,6 +99,10 @@ def return_intent(t):
                  r"(?:don't|dont|do not) (?:want|need) (?:this|it|the order|my order)|"
                  r"nahi chahiye|नहीं चाहिए|वापस|रद्द|திருப்பி|ரத்து|ஆர்டர் வேண்டாம்", t):
         return Intent.REQUEST_RETURN
+    if re.search(r"(?:belongs? to|for) (?:someone|somebody) else|(?:isn't|isnt|not) mine|"
+                 r"mera (?:parcel|order|samaan) (?:hi )?nah[iy]|किसी (?:और|दूसरे) का|"
+                 r"வேறு (?:ஒருவர|யார)|என்னுடையது அல்ல", t):
+        return Intent.DISPUTE
     if re.search(r"(never|didn't|did not|didnt|haven't|not) (?:place |placed |make )?(?:(?:this|an|the) )?order|"
                  r"(?:isn't|isnt|not) my (?:order|parcel)|order.{0,12}(?:nahi|nhi|नहीं)|"
                  r"(?:ऑर्डर|आर्डर).{0,12}नहीं|मेरा ऑर्डर नहीं|"
@@ -116,6 +121,31 @@ def payment_intent(t):
                  r"ऑनलाइन|प्रीपेड|पेमेंट लिंक|भुगतान लिंक|यूपीआई|ஆன்லை(?:ன்|னி)|முன்பணம்|கட்டண இணைப்பு", t):
         return Intent.SWITCH_PREPAID
     return None
+
+
+def excludes_time(t):
+    # Past absence or cash shortage can explain a failed attempt. Neither
+    # cancels a separate exclusion such as "but not tomorrow".
+    timing = re.sub(r"\b(?:cash nahi|no cash|can't pay|nahi tha|was not available)\b|नहीं था", "", t)
+    return bool(re.search(r"\b(?:not|never|don't|dont|can't|cannot|avoid|except|nahi|mat|unavailable)\b|"
+                          r"नहीं|मत |வேண்டாம்|முடியாது", timing))
+
+
+def indirect(parsed, text, now):
+    """Local fallback for indirect phrasing when no AI context is available."""
+    if parsed.intent not in (Intent.UNKNOWN, Intent.CORRECTION, Intent.RESCHEDULE):
+        return parsed
+    t = normalize(text)
+    if excludes_time(t) or re.search(r"\b(?:no|or)\b", t):
+        return parsed
+    if re.search(r"\b(?:pay|settle|payment|paisa|paise)\b.*\bdigital(?:ly)?\b|"
+                 r"\bdigital(?:ly)?\b.*\b(?:pay|payment|paisa|paise)\b|"
+                 r"डिजिटल (?:पेमेंट|भुगतान)|டிஜிட்டல்.*(?:செலுத்த|கட்டணம்)", t):
+        return Interpretation(Intent.SWITCH_PREPAID, parsed.language)
+    day, slot = parse(t, now, indirect=True)
+    if day or slot:
+        return Interpretation(Intent.RESCHEDULE, parsed.language, day, slot)
+    return parsed
 
 
 def interpret(text, current, now):
@@ -145,11 +175,12 @@ def interpret(text, current, now):
         return result(Intent.OFF_TOPIC)
     if abusive(t):
         return result(Intent.ABUSE)
-    if re.search(r"\b(human|agent|operator|representative|manager|insaan)\b|इंसान|एजेंट|மனித|அதிகாரி", t):
+    if re.search(r"\b(human|agent|operator|representative|manager|insaan)\b|support (?:desk|team|wale|se)|"
+                 r"सहायता (?:केंद्र|टीम)|உதவி மைய|इंसान|एजेंट|மனித|அதிகாரி", t):
         return result(Intent.HUMAN_REQUEST)
     if re.search(r"refund|money back|paise wapas|पैसे वापस|रिफंड|பணம் திரும்ப", t):
         return result(Intent.REFUND_REQUEST)
-    if re.search(r"discount|free (?:delivery|shipping)|coupon|छूट|मुफ्त|தள்ளுபடி|இலவச", t):
+    if re.search(r"discount|free (?:delivery|shipping)|coupon|waive.*(?:fee|shipping|charge)|(?:fee|charge|shipping).*maaf|शुल्क माफ|छूट|मुफ्त|தள்ளுபடி|இலவச", t):
         return result(Intent.DISCOUNT_REQUEST)
     if unrelated(t):
         return result(Intent.OFF_TOPIC)
@@ -161,16 +192,19 @@ def interpret(text, current, now):
     if re.fullmatch(r"(?:please )?cancel(?: it)?\??", t) or re.search(
             r"cancel (?:the |my )?(?:slot|appointment|time)|cancel.*(?:reschedul|change time)", t):
         return result(Intent.REJECT)
+    # Conflicting choices require clarification before a new proposal.
+    if re.search(r"\b(?:can't decide|cannot decide|undecided|not sure|decide nahi)\b|"
+                 r"समझ नहीं|தெரியவில்லை|(?:return|send .*back|cancel|wapas|vapas|वापस).* (?:or|ya|या) ", t):
+        return result(Intent.REJECT)
     decision = return_intent(t) or payment_intent(t)
     if decision and decision != Intent.RESCHEDULE:
         return result(decision)
-    if re.search(r"\b(address|landmark|flat|house|pincode|pin|pata|unit|city)\b|deliver to\s+[#\d]|"
+    if re.search(r"\b(address|landmark|flat|house|pincode|postal code|pin|pata|unit|city)\b|deliver to\s+[#\d]|"
                  r"पता|मकान|पिन|முகவரி|வீடு|அஞ்சல்|(?<!\d)\d{6}(?!\d)", t):
         return result(Intent.ADDRESS_UPDATE)
     day, slot = parse(t, now)
     if day or slot:
-        if re.search(r"\b(not|don't|avoid|except|nahi|mat)\b|नहीं|வேண்டாம்", t) and not re.search(
-                r"(?:not available|nahi (?:hai|tha)|नहीं था|नहीं है|cash nahi|no cash|can't pay)", t):
+        if excludes_time(t):
             return result(Intent.CORRECTION)
         return Interpretation(Intent.RESCHEDULE, lang, day, slot)
     if decision == Intent.RESCHEDULE or re.search(r"brother|family|sister|ghar wale|परिवार|குடும்ப|want (?:this|the|my|it)|deliver|reschedul|reattempt|bhej|chahiye|"
