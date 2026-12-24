@@ -75,6 +75,7 @@ class NextAttempt(WireModel):
 
 
 class ShipmentDetails(WireModel):
+    payment_link: SecretStr | None = None
     awb: Identifier
     brand: Identifier
     status: Identifier

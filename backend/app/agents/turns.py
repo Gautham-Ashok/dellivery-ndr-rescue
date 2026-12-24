@@ -36,10 +36,10 @@ def latest(db, chat):
                                               NDREvent.external_ndr_id.desc()).limit(1))
 
 
-def save(db, chat, sender, display, now):
+def save(db, chat, sender, display, now, external_id=None):
     last = db.scalar(select(func.max(Message.sequence_no)).filter_by(conversation_id=chat.id))
     db.add(Message(conversation_id=chat.id, sequence_no=(last or 0) + 1, language=chat.language,
-                   sender=sender, masked_text=display, sent_at=now))
+                   sender=sender, masked_text=display, sent_at=now, external_message_id=external_id))
     chat.last_activity_at = now
 
 

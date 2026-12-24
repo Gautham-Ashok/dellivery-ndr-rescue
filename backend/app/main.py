@@ -3,11 +3,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .api.health import router as health_router
-from .core.config import Settings
+from .api.customer import router as customer_router
+from .core.config import ROOT, Settings
 from .db.session import Database
 from .services.ingestion import IngestionService
 from .services.workers import Workers
@@ -55,9 +58,18 @@ def create_app(settings: Settings) -> FastAPI:
         allow_methods=["GET"],
     )
     api.include_router(health_router)
+    api.include_router(customer_router)
     if settings.eval_enabled:
         from .api.eval import register
         register(api)
+    dist = ROOT / "frontend" / "dist"
+    if (dist / "index.html").is_file():
+        api.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+        @api.get("/", include_in_schema=False)
+        @api.get("/chat", include_in_schema=False)
+        def customer_app():
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
     return api
 
 

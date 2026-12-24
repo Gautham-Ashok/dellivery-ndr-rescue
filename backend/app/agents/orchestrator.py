@@ -2,14 +2,16 @@
 import json
 import re
 from contextlib import ExitStack
+from dataclasses import replace
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy import func, select
 
 from ..core.identity import IdentityError
 from ..integrations.tms.exceptions import TMSError
 from ..integrations.tms.writes import AddressUpdate, Prepaid, RTO, Reattempt
-from ..models import Operation, OptOut
+from ..models import Message, Operation, OptOut
 from ..services.ingestion import IngestionService, policy_for
 from ..services.operations import OperationError, OperationService
 from ..services.privacy import redact
@@ -43,6 +45,9 @@ class Orchestrator:
 
     def start_conversation(self, awb, tms_api_key):
         result = self.intake.ingest_by_awb(awb, tms_api_key)
+        return self.greet(result)
+
+    def greet(self, result, language=None):
         if result.case is None:
             return {"conversation_id": None, "messages": []}
         identifier = result.case.conversation_id
@@ -53,6 +58,8 @@ class Orchestrator:
                     or result.suppressed or suppressed(db, chat, parcel)
                     or parcel.status != "open" or not latest(db, chat)):
                 return response
+            if language:
+                chat.language = language
             unknown = chat.language not in LANG
             if unknown:
                 chat.language = "en"
@@ -110,7 +117,8 @@ class Orchestrator:
         return reply(db, chat, prompt, self.clock(), masked=say(chat.language, "address_update", pin="**")
                      if pin else None)
 
-    def handle_message(self, conversation_id, text):
+    def handle_message(self, conversation_id, text, *, external_id=None, expected_version=None,
+                       choice=None):
         identifier = UUID(str(conversation_id))
         with ExitStack() as stack:
             try:
@@ -122,10 +130,13 @@ class Orchestrator:
             with self.sessions.begin() as db:
                 case, chat, parcel = lock_chat(db, identifier)
                 now = self.clock()
+                if external_id and db.scalar(select(Message.id).filter_by(
+                        conversation_id=identifier, external_message_id=external_id)):
+                    return silent()
                 if stop_requested(text):
                     if chat.resolution_outcome == "opt_out":
                         return silent()
-                    save(db, chat, "customer", "STOP", now)
+                    save(db, chat, "customer", "STOP", now, external_id)
                     chat.first_response_at = chat.first_response_at or now
                     fp = parcel.customer_fingerprint
                     if not service or not fp:
@@ -137,19 +148,28 @@ class Orchestrator:
                     op_id = service.stop(case, fp, transaction=db)
                     work = ("stop", op_id)
                 else:
+                    if expected_version is not None and chat.version != expected_version:
+                        raise OperationError("stale_turn")
+                    if external_id and db.scalar(select(func.count(Message.id)).filter_by(
+                            conversation_id=identifier, sender="customer")) >= 50:
+                        raise OperationError("turn_limit")
                     if suppressed(db, chat, parcel) or chat.state == "resolved":
                         return silent()
                     if chat.owner != "agent":
                         chat.first_response_at = chat.first_response_at or now
-                        save(db, chat, "customer", redact(text).display, now)
+                        save(db, chat, "customer", redact(text).display, now, external_id)
                         return silent()
                     parsed = interpret(text, chat.language, now)
+                    if choice:
+                        # Localized buttons send canonical text through the normal parser.
+                        parsed = replace(parsed, language=chat.language)
                     # Even turns at the same timestamp invalidate in-flight inference.
                     chat.version += 1
                     chat.language = parsed.language
                     chat.first_response_at = chat.first_response_at or now
                     chat.reminder_due_at = None
-                    save(db, chat, "customer", redact(text).display, now)
+                    display = "choice:" + choice if choice else redact(text).display
+                    save(db, chat, "customer", display, now, external_id)
                     if not service or not latest(db, chat):
                         handoff(chat, now)
                         return reply(db, chat, say(chat.language, "failure"), now)

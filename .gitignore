@@ -83,3 +83,5 @@ htmlcov/
 .DS_Store
 Thumbs.db
 Desktop.ini
+frontend/test-results/
+frontend/playwright-report/

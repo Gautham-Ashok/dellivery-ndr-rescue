@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     openai_inr_per_usd: Decimal = Field(Decimal("85"), gt=0)
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_api_key: SecretStr | None = None
+    payment_link_host: str | None = None
     eval_enabled: bool = False
     frontend_url: AnyHttpUrl = "http://localhost:5173"
     reminder_delay_minutes: NonNegativeInt | None = None

@@ -1,12 +1,62 @@
 # Dellivery NDR Rescue architecture
 
-## Phase 7 boundary
+## Phase 8 customer boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
 
-Alembic revision `ad50850ad985` creates nine domain tables. Readiness is the only FastAPI route that queries PostgreSQL. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
+Alembic revision `ad50850ad985` creates nine domain tables. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
 Trusted services can ingest NDRs and execute confirmed writes. Evaluation, polling, reminders and recovery are independently opt-in. There are no listing, credential or operator endpoints.
+
+### RescueDesk
+
+React Router serves the scenario picker at `/` and the customer workspace at
+`/chat`. Vite proxies `/api` during development. FastAPI serves the built
+index at those two paths and static files under `/assets`. There is no catch-all
+route to mask missing API endpoints. Phase 9 reserves `/ops`.
+
+| Customer route | Responsibility |
+| --- | --- |
+| GET /api/customer/session | Establish the browser cookie and check whether a demo can resume |
+| POST /api/customer/demo | Reserve an explicit start, create one synthetic NDR and greet through the orchestrator |
+| GET /api/customer/messages | Return ordered masked history, ownership, status, eligible replies and shipment summary together |
+| POST /api/customer/messages | Validate a typed turn or an allowed button against the active demo and chat revision |
+| POST /api/customer/language | Switch language under the chat lock without changing the proposal |
+| POST /api/customer/payment | On request, check verified prepaid status and the TMS link against an exact HTTPS host allowlist |
+
+The server generates a random 256-bit cookie. It uses HttpOnly, SameSite Strict,
+and Secure with the __Host- prefix on HTTPS or in production. Only its digest
+is stored. Writes require the custom X-RescueDesk header, reject cross-site
+fetches and check supplied origins. Cross-origin writes cannot pass preflight.
+Responses use no-store. A demo UUID guards against stale tabs. A cookie match
+on the latest unexpired reservation is required even with a valid UUID.
+
+Revision `8a0c430ae121` adds `customer_demos`. A short PostgreSQL advisory lock
+serializes reservations across browsers. Limits are five starts per browser
+and ten overall per rolling minute, a two-hour window, 50 ordinary customer
+turns and 120 recent history items. STOP bypasses the turn cap. Reservation
+commits before the single creation attempt. The server checks the synthetic
+name and reason on the 201 response and ingests only that returned shipment.
+An uncertain creation blocks another start for two minutes. A remote creation
+without a usable response may leave an unlinked synthetic shipment.
+
+TanStack Query polls local state every 15 seconds, or six during human takeover.
+Intervals pause in hidden tabs and stop for terminal chats. Polls never request
+TMS data. Mutations cancel stale reads. After response loss the client checks
+history for its turn UUID before offering retry. Under the existing conversation
+lock, the orchestrator checks that UUID and chat version. The message uniqueness
+constraint and durable OperationService protect independent retries. Buttons
+use validated canonical inputs through the same parser as typed messages.
+Only confirmed outcomes produce completion cards. STOP adds no bot response.
+
+Free text is echoed in component memory. Reload uses masked history and safe
+choice labels. Language changes affect new messages and controls. API keys,
+full tracking numbers and encrypted proposals stay server-side. Session expiry
+revokes access but retains audit rows. Before public rollout define a retention
+policy and perimeter abuse controls. The future dashboard should flag linked
+conversations by joining `customer_demos.conversation_id`, exclude them from
+operational metrics by default and provide a separate masked demo filter for
+judging. Unlinked sandbox records need separate review.
 
 ## Evaluation API
 

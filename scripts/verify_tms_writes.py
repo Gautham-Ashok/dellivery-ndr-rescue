@@ -1,33 +1,18 @@
 """Explicit sandbox-only probes. Each target must come from its own 201 response."""
 
-import json
 import sys
 from datetime import datetime, timedelta
 from uuid import uuid4
 
 from backend.app.integrations.tms import TMSClient, TMSError
-from backend.app.integrations.tms.client import BUDGET
-from backend.app.integrations.tms.schemas import NDREvent
 from backend.app.integrations.tms.writes import (
     IST, AddressUpdate, OptOutRequest, Prepaid, RTO, Reattempt, matches,
 )
 
 
 def create_once(client, reason):
-    # Deliberately no creation retry, even on timeout, 429 or 500.
-    name = "Synthetic QA " + uuid4().hex[:10]
-    body = json.dumps({"customer_name": name, "language": "en", "reason_code": reason})
-    deadline = client._limiter.clock() + BUDGET
-    client._limiter.acquire(client._token, deadline)
-    code, _, content = client._attempt(
-        "/v1/sandbox/ndr", None, deadline, body_bytes=body.encode(), key=uuid4()
-    )
-    if code != 201:
-        return None
-    event = NDREvent.model_validate_json(content)
-    if event.customer.name.get_secret_value() != name or event.reason_code != reason:
-        return None
-    return event.awb
+    event = client.create_demo(reason)
+    return event.awb if event else None
 
 
 def checks():

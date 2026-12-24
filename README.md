@@ -24,6 +24,10 @@ reply could change a shipment without the customer's consent.
 
 ## Current status
 
+**Phase 8 adds RescueDesk**, a mobile and desktop customer chat for five
+sandbox delivery scenarios. Customers can use English, Hinglish, Hindi or
+Tamil. The operations dashboard is planned for Phase 9.
+
 **Phase 6B.2 adds optional, privacy-gated intent interpretation. It defaults to off.**
 The [G1 baseline](docs/evaluation_baseline.md) records 82.00% action accuracy
 and 63.67% strict outcome accuracy. The engine was held fixed for this evaluation.
@@ -47,18 +51,77 @@ documentation. It starts without database, TMS or OpenAI
 credentials. Read the
 [M1 discovery note](docs/discovery.md) for the problem, scope, risks and proposed
 measurements. The [pilot analysis](docs/pilot_analysis.md) contains aggregate
-counts from the supplied files. Chat UI, dashboard and model integration are still planned.
+counts from the supplied files.
 
 ## Technology stack
 
 | Area | Technology | Status |
 | --- | --- | --- |
 | Runtime | Python 3.12 | Local environment verified |
-| API | FastAPI, Uvicorn and Pydantic Settings | Health, documentation and opt-in evaluation endpoints |
+| API | FastAPI, Uvicorn and Pydantic Settings | Customer chat, health, documentation and opt-in evaluation endpoints |
 | Storage | PostgreSQL, synchronous SQLAlchemy 2, psycopg 3, Alembic | Nine domain tables migrated and verified |
-| Web interface | React, Vite, TypeScript and Tailwind CSS | Planned |
+| Web interface | React 19, Vite 8, TypeScript, Tailwind CSS 4 | RescueDesk customer demo and chat |
 | Integrations | HTTPX, Fernet and OpenAI Python SDK | TMS reads and synthetic writes verified. Latest controlled live AI check passed all five routes |
 | Tests | unittest, pytest and HTTPX via TestClient | Offline suite and opt-in PostgreSQL integration tests |
+
+## Run RescueDesk locally
+
+Use the backend environment described below. Configure `DATABASE_URL`,
+`TMS_API_KEY`, `IDENTITY_HMAC_KEY` and `PAYLOAD_ENCRYPTION_KEY` on the server.
+Keep secrets out of frontend files. OpenAI is optional. Use one backend worker.
+From the repository root in PowerShell, start the API in the first terminal.
+
+```powershell
+backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+In a second terminal, also from the root, use the locked packages. Development
+was checked with Node 26.15.1 and npm 11.21.3. Tailwind uses the
+[official Vite plugin](https://tailwindcss.com/docs/installation/using-vite).
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [RescueDesk](http://localhost:5173). Vite proxies relative API requests
+to FastAPI. Choose a scenario and language. **Start conversation** creates a
+fictional TMS sandbox shipment. Only use fictional information. Try scheduling,
+select a date and slot, then change or confirm the proposal. Confirming can
+write to that sandbox shipment. STOP immediately suppresses contact.
+
+Refresh resumes the current chat. The back arrow lets you resume or explicitly
+start a new demo. A new demo replaces access to the previous conversation.
+If creation is uncertain, wait two minutes and check the session before
+starting another. The server never retries creation automatically.
+
+### Build and browser checks
+
+From `frontend`, with Chrome installed and port 8765 free, run
+
+```powershell
+npm.cmd run lint
+npm.cmd run build
+npm.cmd test
+```
+
+The build runs strict TypeScript checks. Playwright starts a temporary FastAPI
+fixture serving the build with a temporary database, mock TMS and AI disabled.
+Screenshots go to `frontend/test-results/`. Restart the regular FastAPI server
+after building to use the single-origin app at [port 8000](http://127.0.0.1:8000).
+Production requires HTTPS and `APP_ENV=production`. Deployment remains pending.
+
+### Pilot boundaries
+
+Access uses an HttpOnly cookie and a two-hour demo window. History shows
+masked customer text after refresh. Replies from a human require an operator
+to actually send them. Reminder and recovery workers remain opt-in. Payment
+links are disabled unless a trusted exact `PAYMENT_LINK_HOST` is configured
+and a verified pending prepaid shipment returns an HTTPS link on that host.
+Never enter payment details in the demo. See [architecture](ARCHITECTURE.md)
+for limits and the session security model.
 
 ## Local setup on Windows
 
@@ -749,7 +812,7 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
-- **Planned** — Build the chat and dashboard, then verify the complete workflow
+- **Planned** — Build the operations dashboard, then verify the complete workflow
   and required evaluation contracts.
 
 ## AI assistance log
@@ -775,3 +838,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 6B.2 live review | The developer ran the live check. Codex reconciled the aggregate ledger, corrected Hinglish detection, clarified interpretation instructions and strengthened verification without another paid call. | 2/5 routes matched, 3 clarifications, no recorded provider failures. 1,313 input and 149 output tokens cost an estimated $0.0007636. All 460 offline tests passed. The cause of each clarification remains unknown. |
 | Phase 6B.2 second live review | The developer reported 3/5 routes and two unknown intents. Codex reconstructed the five safe inputs, retained grammatical labels, revised instructions and added per-case diagnostics. | The live run failed at an estimated $0.0008428. All 496 tests passed after the changes, including 11 new offline cases. No new paid calls. Which two scenarios returned unknown remains unverified. |
 | Phase 6B.2 third live review | The developer ran the revised verifier. Codex documented the 2/5 → 3/5 → 5/5 progression without making another API call. | PASS. Five reservations, five accepted interpretations and five verified routes. 1,931 input and 155 output tokens, zero unknown usage, estimated $0.0010204. The 60-case hybrid benchmark remains pending. |
+| Phase 8 | Codex implemented RescueDesk, the cookie-bound customer API, demo reservations and browser fixtures. It applied the additive migration and corrected mobile layout and response-loss handling. | The first full run had one PostgreSQL failure. The complete rerun passed 505 tests. Seven Chrome tests passed with mock TMS at four viewport widths. TypeScript, ESLint, the production build and a read-only PostgreSQL session check passed. No live shipment or paid model calls for this phase. |

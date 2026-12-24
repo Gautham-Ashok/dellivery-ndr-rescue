@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from threading import Lock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from pydantic import SecretStr
@@ -115,6 +115,22 @@ class TMSClient:
 
     def close(self):
         self._http.close()
+
+    def create_demo(self, reason, language="en"):
+        """Creation is never retried, even after a lost response."""
+        name = "Synthetic QA " + uuid4().hex
+        body = json.dumps(dict(customer_name=name, language=language, reason_code=reason))
+        deadline = self._limiter.clock() + BUDGET
+        self._limiter.acquire(self._token, deadline)
+        code, _, content = self._attempt("/v1/sandbox/ndr", None, deadline,
+                                         body_bytes=body.encode(), key=uuid4())
+        if code != 201:
+            return None
+        event = NDREvent.model_validate_json(content)
+        if event.customer.name.get_secret_value() != name or event.reason_code != reason:
+            return None
+        _validate_awb(event.awb)
+        return event
 
     @property
     def tenant_code(self) -> str:
