@@ -1,4 +1,20 @@
-# Dellivery NDR Rescue
+# RescueDesk · Dellivery NDR Rescue
+
+[Start a customer demo](https://rescuedesk-ndr.onrender.com/) ·
+[Open operations](https://rescuedesk-ndr.onrender.com/ops) ·
+[Requirements matrix](docs/requirements_matrix.md) ·
+[Verification evidence](docs/live_verification.md)
+
+Choose a fictional failed delivery and language, then start a chat. In a
+second tab of the same browser, select **Open demo workspace** in operations.
+No operator password is needed. Use fictional information only. Confirmation
+can change a real sandbox shipment. STOP takes effect immediately.
+
+Render Free can take time to wake. The owner confirmed `OPENAI_ENABLED=false`.
+The deployed chat uses deterministic multilingual interpretation. The
+optional model was evaluated separately. FastAPI serves the React build,
+loads tenant-scoped state from Neon and sends confirmed changes through
+durable TMS operations. See [Architecture](ARCHITECTURE.md).
 
 Dellivery NDR Rescue is a solo Forward Deployed Engineer competition project
 for recovering failed deliveries through multilingual customer conversations.
@@ -11,7 +27,7 @@ and record it in the transport management system (TMS). A customer reply
 can be ambiguous, especially across languages. Acting on a misunderstood
 reply could change a shipment without the customer's consent.
 
-## Proposed solution and planned features
+## Recovery workflow
 
 1. Receive an NDR from the TMS and open a recovery case.
 2. Use a WhatsApp-style web chat to ask the customer how to proceed in
@@ -26,9 +42,9 @@ reply could change a shipment without the customer's consent.
 
 **Phase 11B** targets [Render Free with Neon](docs/deployment_render.md).
 Use the root [Blueprint](render.yaml) or the manual dashboard instructions.
-The [Railway deployment](docs/deployment.md) remains an alternative. Docker
-and the public service still need verification. Use the deterministic engine
-for judging. See the [hybrid review](docs/evaluation_review.md).
+The [Railway deployment](docs/deployment.md) remains an alternative.
+Public routing and readiness passed. Successful public evaluator write-backs
+remain unverified. See the [hybrid review](docs/evaluation_review.md).
 
 Render probes `/health` without waking Neon. Check `/health/ready` manually.
 The Free profile scans for reminders and recovery after the first minute
@@ -125,11 +141,11 @@ The build runs strict TypeScript checks. Playwright starts a temporary FastAPI
 fixture serving the build with a temporary database, mock TMS and AI disabled.
 Screenshots go to `frontend/test-results/`. Restart the regular FastAPI server
 after building to use the single-origin app at [port 8000](http://127.0.0.1:8000).
-Production requires HTTPS and `APP_ENV=production`. Deployment remains pending.
+Production requires HTTPS and `APP_ENV=production`. The public demo runs on Render.
 
 ### Operations console and judging
 
-Use the two local servers above. The console shares the customer site's
+Use the public links above or the local servers below. The console shares the customer site's
 origin. Keep the same hostname and browser profile for both tabs.
 
 1. Open [Customer demo](http://localhost:5173/), select a scenario and start
@@ -157,7 +173,7 @@ the configured TMS tenant, excluding linked demo shipments. Use a dedicated
 tenant for operations. Never share its access key with judges.
 
 This pilot uses a shared operator role. Add named identities, revocation,
-login throttling and retention controls before public deployment. Human
+login throttling and retention controls before use with real customer data. Human
 messages use approved multilingual phrases or limited English delivery
 vocabulary. Sensitive or unfamiliar customer text can appear as private.
 Use the suggested replies if a draft is rejected.
@@ -628,8 +644,21 @@ the aggregate result before creating more test cases. The schema and
 sandbox fixtures remain for audit. The script clears the verification
 tenant's encrypted credential copy on normal cleanup.
 
-Local HTTP verification passed. **The final deployed URL still requires
-verification** of routing, HTTPS, feature flags, timeouts and both contracts.
+Local HTTP verification passed. On Render both routes rejected empty bodies
+with a sanitized 422. To exercise successful calls, first confirm ownership
+of the deployed domain, AI disabled on both sides and permission to write
+fictional shipments. Pause other testing on this key.
+
+```powershell
+backend\.venv\Scripts\python.exe -m scripts.verify_production --live-synthetic-writes
+```
+
+This opt-in check uses the local sandbox credential at the fixed public
+origin. It requests 12 fictional NDRs with a 61-second gap between cases.
+The retained cases can affect tenant metrics. Use a dedicated test key.
+Never rerun blindly after an incomplete creation. Payment-link verification
+also needs an independently trusted local PAYMENT_LINK_HOST. See the
+[test matrix](docs/live_verification.md) for the precise scope.
 
 ## Phase 6A conversations
 
@@ -942,10 +971,9 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 11A** — Prepared the image recipe, production checks and release guide.
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
-- **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
+- **Phase 12 / 13A** — Check the deployed service, audit the submission and verify regression results.
 - **Phase 9** — Monitor cases and support customers in the operations console.
-- **Planned** — Verify the deployed workflow
-  and required evaluation contracts.
+- **Pending** — Authorize live synthetic evaluator writes and confirm timing with operations.
 
 ## AI assistance log
 
@@ -977,3 +1005,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 10C | Codex extended multilingual interpretation and safety tests and checked model disagreement. | Offline 60/60 synthetic and 300/300 supplied strict outcomes after studying both sets. Historical reports and scoring preserved. No new paid calls. |
 | Phase 11A | Codex prepared the two-stage image, production browser controls, worker capacity limit and deployment guide. | The initial HTTP cookie test expected validation before authentication. After testing both HTTP and HTTPS, 562 backend tests passed including PostgreSQL and compiled assets. Eight Chrome tests passed. Docker unavailable. No deployment. |
 | Phase 11B | Codex checked the Render Blueprint against the published schema, added configurable reminder scans, tested cold-start timing and HTTPS origin isolation, and documented manual migrations. | Neon matched 8a0c430ae121 in a read-only transaction. 563 backend and eight Chrome tests passed. Local Uvicorn startup and shutdown passed. No Docker build, external deployment, paid AI requests or live shipment changes. |
+| Phases 12 and 13A | Codex audited the owner-deployed Render service and repository, fixed fresh-browser demo sign-in, added a guarded evaluator verifier and documented evidence. | 576 backend and eight Chrome tests passed. Public routes and readiness passed. Offline replays matched 300/300 and 60/60 analyzed cases. No paid calls or live writes. Public success contracts and real payment links remain unverified. |

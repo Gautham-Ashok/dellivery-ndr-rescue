@@ -1,5 +1,43 @@
 # Dellivery NDR Rescue architecture
 
+## Public deployment and trust boundaries
+
+```mermaid
+flowchart TD
+    Browser[Customer and operations tabs] -->|HTTPS cookies and origin checks| API
+    Judge[Competition evaluator] -->|Tenant key then signed conversation ID| API
+    subgraph Render[Render Free · one Docker instance and Uvicorn process]
+        API[FastAPI and compiled React assets] --> Intake[Tenant-scoped ingestion]
+        Intake --> Chat[Local conversation engine]
+        API --> Desk[Scoped operations console]
+        Desk -->|Ownership and policy| Chat
+        Chat -->|Confirmed action or STOP| Ops[Durable operation service]
+        Jobs[Reminder and recovery jobs] --> Ops
+        Jobs --> Chat
+        Intake --> Client[HTTPX client and shared per-key limiter]
+        Ops --> Client
+    end
+    Chat -. Approved categorical cues only, disabled .-> AI[Optional OpenAI interpreter]
+    Chat --> DB[(Neon PostgreSQL)]
+    Desk --> DB
+    Ops --> DB
+    Client --> TMS[TMS sandbox]
+```
+
+The [public service](https://rescuedesk-ndr.onrender.com/) uses the
+[Render profile](docs/deployment_render.md). Deterministic rules are active.
+The operator reports OpenAI disabled. Public evaluator traffic uses no
+browser credentials. Demo sign-in initializes a browser identity even on
+direct console navigation. A fresh identity has an empty workspace. Creating
+a shipment requires a separate, explicit customer action.
+
+One process simplifies cookie routing and per-key throttling. More replicas
+would require coordinated rate limiting and worker scheduling. Neon stores
+the durable state. Render sleep pauses timers, including handoffs. No
+in-process design guarantees a deadline while suspended. Use an always-on
+worker for strict timing. Liveness avoids database traffic and readiness
+checks connectivity separately.
+
 ## Phase 8 customer boundary
 
 FastAPI serves liveness, readiness and API documentation. Readiness checks PostgreSQL with synchronous SQLAlchemy and psycopg in a worker thread. Each application instance owns a lazy connection pool. Sessions are short lived. Callers explicitly commit writes, failures roll back and shutdown releases the pool.
@@ -368,8 +406,10 @@ transaction with a private search path, fresh schema and savepoints.
 
 ### Single-process workers
 
-FastAPI lifespan starts only enabled threads. Each waits for its configured
-interval, skips overlapping cycles and checks shutdown between items. Shutdown
+FastAPI lifespan starts only enabled threads. Recovery and reminders first
+wait up to one minute, then use their configured intervals (360 seconds in
+the Render Blueprint). Polling is disabled in that profile. Jobs skip
+overlapping cycles and check shutdown between items. Shutdown
 waits for in-flight calls before disposing the database pool. Each background
 HTTP attempt, including retries, is refused once the shared rolling window
 contains 20 starts, leaving ten slots for interactive traffic.
