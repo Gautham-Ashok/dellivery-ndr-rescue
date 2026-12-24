@@ -154,11 +154,16 @@ def payment(body: Revision, owner=Depends(browser), bot=Depends(demo_bot)) -> di
     key = bot.intake.identity.for_conversation(demo.conversation_id)
     with bot.intake.client_factory(settings=bot.settings, api_key=key) as client:
         details = client.get_shipment(awb)
+    return {"url": verified_payment_url(details, bot.settings.payment_link_host)}
+
+
+def verified_payment_url(details, trusted_host):
+    """Check the current TMS state and exact allowlisted host without following the link."""
     url = details.payment_link.get_secret_value() if details.payment_link else ""
     parsed = urlsplit(url)
     if (details.payment_mode != "PREPAID_PENDING" or parsed.scheme != "https"
-            or parsed.netloc != bot.settings.payment_link_host or parsed.username
+            or parsed.netloc != trusted_host or parsed.username
             or not re.fullmatch(r"[a-z0-9.-]+", parsed.netloc) or not url.isascii()
             or "\\" in url or any(c.isspace() for c in url)):
         raise HTTPException(503, "unavailable")
-    return {"url": url}
+    return url
