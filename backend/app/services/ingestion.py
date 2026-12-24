@@ -1,6 +1,7 @@
 """Read the TMS before opening a short tenant-serialized database transaction."""
 
 import re
+from hashlib import sha256
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -31,8 +32,18 @@ class Policy:
     reminder_minutes: int | None
 
 
-def policy_for(db, tenant_id, brand, settings, *, pilot_chat=False):
-    row = db.scalar(select(BrandConfig).filter_by(tenant_id=tenant_id, brand=brand))
+def policy_name(brand, workspace):
+    # Reserve a distinct namespace for each browser's synthetic brand settings.
+    if workspace:
+        return "~demo:" + sha256(workspace + brand.encode()).hexdigest()
+    if brand.startswith("~demo:"):
+        raise InvalidResponseError()
+    return brand
+
+
+def policy_for(db, tenant_id, brand, settings, *, pilot_chat=False, workspace=None):
+    name = policy_name(brand, workspace)
+    row = db.scalar(select(BrandConfig).filter_by(tenant_id=tenant_id, brand=name))
     if row is None:
         if pilot_chat:
             # The authenticated sandbox chat supports the five documented actions.
@@ -123,7 +134,7 @@ class IngestionService:
         if report is None:
             report = NDREvent(tenant_id=tenant.id, shipment_id=parcel.id, external_ndr_id=event.ndr_id,
                               reason_code=event.reason_code, attempt_no=event.attempt_no,
-                              attempted_at=event.attempted_at, processing_status="processed")
+                              attempted_at=event.attempted_at, ingested_at=self.clock(), processing_status="processed")
             db.add(report)
             db.flush()
         elif (report.shipment_id != parcel.id or report.attempt_no != event.attempt_no

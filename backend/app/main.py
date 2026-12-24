@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .api.health import router as health_router
 from .api.customer import router as customer_router
+from .api.ops import router as ops_router
 from .core.config import ROOT, Settings
 from .db.session import Database
 from .services.ingestion import IngestionService
@@ -59,6 +60,7 @@ def create_app(settings: Settings) -> FastAPI:
     )
     api.include_router(health_router)
     api.include_router(customer_router)
+    api.include_router(ops_router)
     if settings.eval_enabled:
         from .api.eval import register
         register(api)
@@ -68,8 +70,12 @@ def create_app(settings: Settings) -> FastAPI:
 
         @api.get("/", include_in_schema=False)
         @api.get("/chat", include_in_schema=False)
+        @api.get("/ops", include_in_schema=False)
         def customer_app():
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+
+        for page in ("shipments", "conversations", "review", "analytics", "settings"):
+            api.add_api_route("/ops/" + page, customer_app, methods=["GET"], include_in_schema=False)
     return api
 
 

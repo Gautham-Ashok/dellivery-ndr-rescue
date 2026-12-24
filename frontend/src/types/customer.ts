@@ -24,6 +24,8 @@ export type Chat = {
   language: Lang
   status: string
   human: boolean
+  handling: boolean
+  languages: string[]
   ended: boolean
   choices: string[]
   proposal: string | null
@@ -37,6 +39,7 @@ export type Chat = {
     updated: string
     date: string | null
     slot: string | null
+    address_hint: string | null
   }
 }
 export type Turn = { client_id: string; text?: string; choice?: string; version: number; demo: string }

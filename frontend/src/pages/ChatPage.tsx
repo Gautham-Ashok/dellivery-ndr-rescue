@@ -135,11 +135,13 @@ function Conversation({ chat, mutation, pollError }: Props) {
                 })
               }
             >
-              {Object.entries(languages).map(([key, value]) => (
-                <option key={key} value={key}>
-                  {value}
-                </option>
-              ))}
+              {Object.entries(languages)
+                .filter(([key]) => chat.languages.includes(key) || key === l)
+                .map(([key, value]) => (
+                  <option key={key} value={key}>
+                    {value}
+                  </option>
+                ))}
             </select>
           </label>
           <button
@@ -153,7 +155,7 @@ function Conversation({ chat, mutation, pollError }: Props) {
           </button>
         </header>
         <div className="ownership">
-          <span>{label(l, chat.human ? 'agent' : 'bot')}</span>
+          <span>{label(l, chat.handling ? 'agent' : chat.human ? 'human' : 'bot')}</span>
           <span>Sandbox demo</span>
         </div>
         <History chat={chat} pending={pending ? turn : undefined} echo={echo} />
@@ -193,7 +195,7 @@ function Conversation({ chat, mutation, pollError }: Props) {
               </div>
               {['processing', 'review', 'failed', 'human'].includes(status) && (
                 <p className="state" role="status">
-                  {label(l, status)}
+                  {label(l, chat.handling && status === 'human' ? 'agent' : status)}
                 </p>
               )}
               <form

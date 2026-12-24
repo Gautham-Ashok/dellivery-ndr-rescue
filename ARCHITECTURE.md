@@ -6,14 +6,14 @@ FastAPI serves liveness, readiness and API documentation. Readiness checks Postg
 
 Alembic revision `ad50850ad985` creates nine domain tables. The offline pilot analysis reads local files and writes aggregate Markdown. It never imports customer records into PostgreSQL.
 
-Trusted services can ingest NDRs and execute confirmed writes. Evaluation, polling, reminders and recovery are independently opt-in. There are no listing, credential or operator endpoints.
+Trusted services can ingest NDRs and execute confirmed writes. Evaluation, polling, reminders and recovery are independently opt-in. Operations access has a separate authorization boundary.
 
 ### RescueDesk
 
 React Router serves the scenario picker at `/` and the customer workspace at
 `/chat`. Vite proxies `/api` during development. FastAPI serves the built
-index at those two paths and static files under `/assets`. There is no catch-all
-route to mask missing API endpoints. Phase 9 reserves `/ops`.
+index at those paths and the six explicit console routes, with assets under
+`/assets`. There is no catch-all route to mask missing API endpoints.
 
 | Customer route | Responsibility |
 | --- | --- |
@@ -40,7 +40,7 @@ name and reason on the 201 response and ingests only that returned shipment.
 An uncertain creation blocks another start for two minutes. A remote creation
 without a usable response may leave an unlinked synthetic shipment.
 
-TanStack Query polls local state every 15 seconds, or six during human takeover.
+TanStack Query polls active customer state every four seconds.
 Intervals pause in hidden tabs and stop for terminal chats. Polls never request
 TMS data. Mutations cancel stale reads. After response loss the client checks
 history for its turn UUID before offering retry. Under the existing conversation
@@ -53,10 +53,67 @@ Free text is echoed in component memory. Reload uses masked history and safe
 choice labels. Language changes affect new messages and controls. API keys,
 full tracking numbers and encrypted proposals stay server-side. Session expiry
 revokes access but retains audit rows. Before public rollout define a retention
-policy and perimeter abuse controls. The future dashboard should flag linked
-conversations by joining `customer_demos.conversation_id`, exclude them from
-operational metrics by default and provide a separate masked demo filter for
-judging. Unlinked sandbox records need separate review.
+policy and perimeter abuse controls. Unlinked sandbox records need separate review.
+
+## Operations console
+
+The nested React routes under `/ops` share navigation and a session gate.
+FastAPI enforces access independently through `/api/ops`. POST session
+issues a separate two-hour authenticated, encrypted HttpOnly cookie. GET
+checks it and DELETE clears it. The same origin, CSRF, Secure and SameSite
+rules as customer chat apply. Staff access requires a server-configured
+random access key. The cookie is bound to that key or the demo browser
+digest and the server-derived tenant code. Rotation invalidates access.
+Sign-out clears the local cookie. A copied staff token remains valid until
+expiry or rotation. There is no per-person identity or assignment yet.
+
+The SQL cohort joins failures to the configured tenant and optionally to a
+conversation. Demo access requires a matching browser reservation less than
+two hours old. Staff queries exclude shipments linked to any demo. No API
+selects a schema, tenant or evaluator key. Verification schemas have separate
+search paths. Use separate tenant keys for evaluation and operational traffic.
+Search uses a POST body to keep tracking values out of URLs. Results expose
+masked suffixes, with a maximum page size of 50. Case details use an NDR UUID
+checked against the same cohort. Polls read only the database. Active details
+refresh every 3.5 seconds, inbox lists every 4.5 seconds and metrics every
+30 seconds. Hidden tabs pause interval refreshes.
+
+### Measurement
+
+The optional date limits use inclusive IST failure dates for all metrics.
+
+| Measure | Definition |
+| --- | --- |
+| Total NDRs | One row per ingested failure event, including events without chat |
+| Contacted and replied | Distinct shipments with first contact, then the subset also recording a first customer response |
+| Resolved | Terminal conversations with a resolution outcome and timestamp |
+| Provisional rescues | Distinct contacted shipments with a succeeded reattempt, address update or prepaid operation in the cohort. Returns, closures, STOP and uncertain operations earn no credit |
+| Rescue rate | Provisional rescues divided by contacted shipments times 100. Empty denominators display a dash |
+| Median resolution | Middle elapsed time in minutes from failure to terminal resolution, averaging the two middle values for even counts. Excludes missing and negative intervals |
+| Handoff rate | Conversations with a recorded handoff or current human ownership divided by all conversations. Current human ownership excludes resolved chats. Waiting excludes active handling |
+| Action counts | One per distinct shipment and successful action type. RTO is reported separately |
+| Estimated AI cost | Sum of priced model-linked message rows divided by provisional rescues. Missing attribution or a zero denominator leaves the estimate unavailable. The global budget ledger has no case key and is never distributed across tenants |
+
+### Human control and review
+
+The operator rechecks ownership under the existing tenant and conversation
+locks and compares the submitted version. A requested handoff uses human
+ownership with `handed_off`. Takeover clears proposals and reminders, sets
+human ownership with `awaiting_reply` and records a timeline entry.
+Only active human handling allows manual replies. The server checks reviewed
+phrases or a closed vocabulary, persists the human sender and deduplicates
+by a namespaced turn UUID. STOP stays first. Release clears stale proposals
+and restores the agent without replaying old confirmations. Unresolved writes
+can block release. Review surfaces reconciliation, failures, expired leases,
+manual review, human assistance and overdue outreach. There is no operator
+write retry or replacement booking button.
+
+BrandConfig uses tenant and brand for staff. For demos a reserved key hashes
+the browser digest and brand. The customer orchestrator selects that scope
+server-side. Editor choices affect future greetings, language selection,
+initial reminder timing, quick replies and action validation at proposal and
+confirmation. STOP is mandatory. Existing sessions do not retroactively
+change reminder deadlines. These changes reuse existing tables.
 
 ## Evaluation API
 

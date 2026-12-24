@@ -1,4 +1,31 @@
 @import 'tailwindcss';
+@import './ops.css';
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #b6c9c8 transparent;
+}
+@media (min-width: 721px) and (max-height: 810px) {
+  .entry .intro {
+    margin: 16px 0;
+  }
+  .entry .scene {
+    max-height: 185px;
+  }
+  .entry .scenarios,
+  .entry .launch-body {
+    padding: 18px;
+  }
+  .entry .scenario {
+    min-height: 66px;
+    padding: 8px 12px;
+  }
+  .entry .wrap h1 {
+    font-size: 29px;
+  }
+  .entry .top .wrap {
+    height: 60px;
+  }
+}
 @theme {
   --color-teal: #0f766e;
   --color-deep: #115e59;

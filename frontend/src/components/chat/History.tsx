@@ -17,6 +17,12 @@ export function SummaryCard({ chat }: { chat: Chat }) {
       <Icon size={21} />
       <div>
         <strong>{label(l, key)}</strong>
+        {s.address_hint && (
+          <div className="mt-2">
+            <small>{label(l, 'addressHint')}</small>
+            {s.address_hint}
+          </div>
+        )}
         {s.date && (
           <div className="flex gap-2 flex-wrap items-center mt-1">
             <CalendarDays size={15} />

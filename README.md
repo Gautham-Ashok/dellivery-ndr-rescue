@@ -26,7 +26,8 @@ reply could change a shipment without the customer's consent.
 
 **Phase 8 adds RescueDesk**, a mobile and desktop customer chat for five
 sandbox delivery scenarios. Customers can use English, Hinglish, Hindi or
-Tamil. The operations dashboard is planned for Phase 9.
+Tamil. **Phase 9 adds the operations console** with case search, handoff,
+review, analytics and brand policy controls.
 
 **Phase 6B.2 adds optional, privacy-gated intent interpretation. It defaults to off.**
 The [G1 baseline](docs/evaluation_baseline.md) records 82.00% action accuracy
@@ -112,6 +113,46 @@ fixture serving the build with a temporary database, mock TMS and AI disabled.
 Screenshots go to `frontend/test-results/`. Restart the regular FastAPI server
 after building to use the single-origin app at [port 8000](http://127.0.0.1:8000).
 Production requires HTTPS and `APP_ENV=production`. Deployment remains pending.
+
+### Operations console and judging
+
+Use the two local servers above. The console shares the customer site's
+origin. Keep the same hostname and browser profile for both tabs.
+
+1. Open [Customer demo](http://localhost:5173/), select a scenario and start
+   a fictional chat. Leave it open. No staff password is needed for judging.
+2. Open [Operations console](http://localhost:5173/ops) in a second tab.
+   Select **Open demo workspace**. Only this browser's unexpired demo cases
+   for the configured sandbox tenant are eligible.
+3. In **Conversations**, select the masked reference and **Take over**.
+   Wait for Human support in the customer header. Type “Please help with my
+   delivery” in customer chat. The assistant stays silent.
+4. Switch back, choose a suggested operator reply and send it. Check delivery
+   in the first tab. Select **Return to automation**, then try scheduling a
+   delivery. Confirm only when you want a real sandbox write.
+5. Inspect **Shipments** for the timeline. Try a second scenario and request
+   support to populate **Review queue**. **Analytics** shows the current
+   cohort. **Brand settings** controls greeting tone, languages, action
+   permissions and initial reminder delay. Start a new chat of the same brand
+   to check greeting changes. STOP always overrides ownership and policy.
+
+For staff access, configure a separate high-entropy random `OPS_ACCESS_KEY`
+of at least 32 characters through server-side secret management. Restart
+FastAPI. Sign out of demo access, expand **Operator sign-in** and enter the
+key privately. Leaving the setting blank disables staff login. Staff see only
+the configured TMS tenant, excluding linked demo shipments. Use a dedicated
+tenant for operations. Never share its access key with judges.
+
+This pilot uses a shared operator role. Add named identities, revocation,
+login throttling and retention controls before public deployment. Human
+messages use approved multilingual phrases or limited English delivery
+vocabulary. Sensitive or unfamiliar customer text can appear as private.
+Use the suggested replies if a draft is rejected.
+
+Dates select failed attempts in IST. The rescue rate divides distinct
+contacted shipments with verified corrective writes by distinct contacted
+shipments. It measures provisional recovery. Delivery verification is a
+separate outcome. See [metric definitions](ARCHITECTURE.md#operations-console).
 
 ### Pilot boundaries
 
@@ -812,7 +853,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
-- **Planned** — Build the operations dashboard, then verify the complete workflow
+- **Phase 9** — Monitor cases and support customers in the operations console.
+- **Planned** — Verify the deployed workflow
   and required evaluation contracts.
 
 ## AI assistance log
@@ -839,3 +881,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 6B.2 second live review | The developer reported 3/5 routes and two unknown intents. Codex reconstructed the five safe inputs, retained grammatical labels, revised instructions and added per-case diagnostics. | The live run failed at an estimated $0.0008428. All 496 tests passed after the changes, including 11 new offline cases. No new paid calls. Which two scenarios returned unknown remains unverified. |
 | Phase 6B.2 third live review | The developer ran the revised verifier. Codex documented the 2/5 → 3/5 → 5/5 progression without making another API call. | PASS. Five reservations, five accepted interpretations and five verified routes. 1,931 input and 155 output tokens, zero unknown usage, estimated $0.0010204. The 60-case hybrid benchmark remains pending. |
 | Phase 8 | Codex implemented RescueDesk, the cookie-bound customer API, demo reservations and browser fixtures. It applied the additive migration and corrected mobile layout and response-loss handling. | The first full run had one PostgreSQL failure. The complete rerun passed 505 tests. Seven Chrome tests passed with mock TMS at four viewport widths. TypeScript, ESLint, the production build and a read-only PostgreSQL session check passed. No live shipment or paid model calls for this phase. |
+| Phase 9 | Codex built the scoped operations API, dashboard, support inbox, review queue, policy editor and customer synchronization. It reviewed screenshots and corrected tie ordering in the shipment timeline. | 513 backend tests passed, including rollback-only PostgreSQL checks. Eight Chrome tests passed using an isolated database and mock TMS. The two-tab flow covered takeover, operator delivery, release, resumed automation and STOP. TypeScript, ESLint and the production build passed. No paid calls or live shipment changes. |

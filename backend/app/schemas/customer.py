@@ -60,6 +60,7 @@ class Summary(BaseModel):
     updated: datetime
     date: str | None = None
     slot: str | None = None
+    address_hint: str | None = None
 
 
 class Chat(Revision):
@@ -67,6 +68,8 @@ class Chat(Revision):
     status: Literal["active", "confirming", "processing", "review", "human", "opt_out",
                     "reattempt", "address_update", "rto", "prepaid", "close_politely", "failed"]
     human: bool
+    handling: bool
+    languages: list[str]
     ended: bool
     choices: list[str]
     proposal: Literal["reattempt", "address_update", "prepaid", "rto"] | None

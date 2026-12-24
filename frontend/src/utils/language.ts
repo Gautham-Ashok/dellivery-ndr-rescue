@@ -1,5 +1,11 @@
 import type { Lang } from '../types/customer'
 const labels: Record<string, string[]> = {
+  addressHint: [
+    'Street · Landmark · City · PIN',
+    'Gali · Landmark · Shehar · PIN',
+    'सड़क · निशानी · शहर · पिन',
+    'தெரு · அடையாளம் · நகரம் · அஞ்சல் குறியீடு',
+  ],
   CUSTOMER_NOT_REACHABLE: [
     'Customer unreachable',
     'Contact nahi hua',

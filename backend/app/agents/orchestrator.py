@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from ..core.identity import IdentityError
 from ..integrations.tms.exceptions import TMSError
 from ..integrations.tms.writes import AddressUpdate, Prepaid, RTO, Reattempt
-from ..models import Message, Operation, OptOut
+from ..models import Message, Operation, OptOut, TimelineEvent
+from ..services.desk import safe_phrase
 from ..services.ingestion import IngestionService, policy_for
 from ..services.operations import OperationError, OperationService
 from ..services.privacy import redact
@@ -40,6 +41,7 @@ class Orchestrator:
         self.sessions = intake.sessions
         self.clock = intake.clock
         self.settings = intake.settings
+        self.workspace = None
         self.protection = intake.identity.protection
         self.interpreter = interpreter or Interpreter(self.sessions, self.settings)
 
@@ -60,18 +62,25 @@ class Orchestrator:
                 return response
             if language:
                 chat.language = language
+            policy = self._policy(db, parcel)
             unknown = chat.language not in LANG
             if unknown:
                 chat.language = "en"
+            if policy.languages and chat.language not in policy.languages:
+                chat.language = next((lang for lang in policy.languages if lang in LANG), "en")
             reason = chat.ndr.reason_code
             text = say(chat.language, reason if reason in TEXT and reason.isupper() else "help")
+            if policy.tone in ("warm", "formal"):
+                greetings = {"en": ("Hi there!", "Hello."), "hi": ("नमस्ते!", "नमस्कार।"),
+                             "ta": ("வணக்கம்!", "வணக்கம்."), "hinglish": ("Hi!", "Namaste.")}
+                text = greetings[chat.language][int(policy.tone == "formal")] + " " + text
             if unknown:
                 text += " Reply in your language."
             if re.fullmatch(r"[A-Za-z][A-Za-z &-]{1,39}", parcel.brand):
                 text = f"{parcel.brand} · {text}"
             now = self.clock()
             chat.state, chat.first_contact_at = "awaiting_reply", now
-            delay = result.policy.reminder_minutes
+            delay = policy.reminder_minutes
             chat.reminder_due_at = now + minutes(
                 self.settings.reminder_delay_minutes if delay is None else delay, 30)
             response.update(reply(db, chat, text, now))
@@ -106,16 +115,26 @@ class Orchestrator:
             return kind, json.loads(payload), None
         return None, {}, None
 
+    def _policy(self, db, parcel):
+        return policy_for(db, parcel.tenant_id, parcel.brand, self.settings,
+                          pilot_chat=True, workspace=self.workspace)
+
     def _offer(self, db, service, case, chat, parcel, request):
-        policy = policy_for(db, case.tenant_id, parcel.brand, self.settings, pilot_chat=True)
+        policy = self._policy(db, parcel)
         if request.action not in policy.actions or (isinstance(request, Prepaid) and parcel.payment_mode != "COD"):
             handoff(chat, self.clock())
             return reply(db, chat, say(chat.language, "human"), self.clock())
         service.propose(case, request, transaction=db)
+        db.add(TimelineEvent(shipment_id=parcel.id, conversation_id=chat.id,
+                             event_type="proposal_created", occurred_at=self.clock(),
+                             sanitized_summary="Proposed " + request.action))
         pin = "**" + request.pincode[-2:] if isinstance(request, AddressUpdate) else ""
         prompt = say(chat.language, request.action, when=when(chat.language, request), pin=pin)
-        return reply(db, chat, prompt, self.clock(), masked=say(chat.language, "address_update", pin="**")
-                     if pin else None)
+        masked = {"en": "Use the corrected address and landmark? Please confirm.",
+                  "hinglish": "Naya pata aur landmark use karein? Confirm kijiye.",
+                  "hi": "नया पता और निशानी रखें? पुष्टि करें।",
+                  "ta": "புதிய முகவரி மற்றும் அடையாளத்தைப் பயன்படுத்தலாமா?"}
+        return reply(db, chat, prompt, self.clock(), masked=masked[chat.language] if pin else None)
 
     def handle_message(self, conversation_id, text, *, external_id=None, expected_version=None,
                        choice=None):
@@ -157,12 +176,15 @@ class Orchestrator:
                         return silent()
                     if chat.owner != "agent":
                         chat.first_response_at = chat.first_response_at or now
-                        save(db, chat, "customer", redact(text).display, now, external_id)
+                        display = text if self.workspace and safe_phrase(text) else redact(text).display
+                        save(db, chat, "customer", display, now, external_id)
                         return silent()
                     parsed = interpret(text, chat.language, now)
-                    if choice:
+                    languages = self._policy(db, parcel).languages
+                    if choice or parsed.language not in languages:
                         # Localized buttons send canonical text through the normal parser.
-                        parsed = replace(parsed, language=chat.language)
+                        parsed = replace(parsed, language=chat.language if chat.language in languages
+                                         else next((v for v in languages if v in LANG), "en"))
                     # Even turns at the same timestamp invalidate in-flight inference.
                     chat.version += 1
                     chat.language = parsed.language
@@ -234,7 +256,7 @@ class Orchestrator:
 
         kind, data, pending = self._load(service, case, parcel, chat)
         if intent == Intent.CONFIRM and pending:
-            policy = policy_for(db, case.tenant_id, parcel.brand, self.settings, pilot_chat=True)
+            policy = self._policy(db, parcel)
             if pending.action not in policy.actions:
                 handoff(chat, now)
                 return ask("human")

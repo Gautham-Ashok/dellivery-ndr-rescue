@@ -34,7 +34,7 @@ export function useChat() {
     queryFn: ({ signal }) => messages(signal),
     enabled: !mutation.isPending,
     refetchInterval: ({ state }) =>
-      state.data?.ended || state.error?.message === 'expired' ? false : state.data?.human ? 6000 : 15000,
+      state.data?.ended || state.error?.message === 'expired' ? false : 4000,
     staleTime: 4000,
     gcTime: 0,
     refetchIntervalInBackground: false,

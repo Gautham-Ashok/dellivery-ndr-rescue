@@ -146,6 +146,8 @@ def test_address_kept_private(site):
         assert part not in result.text
         chat = result.json()
     assert chat["proposal"] == "address_update" and not run.writes
+    assert chat["shipment"]["address_hint"].endswith("••••01")
+    assert "PIN **?" not in chat["messages"][-1]["text"]
     assert send(client, chat, choice="confirm").json()["status"] == "address_update"
 
 

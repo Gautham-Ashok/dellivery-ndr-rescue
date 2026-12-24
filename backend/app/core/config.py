@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    ops_access_key: SecretStr | None = None
     app_name: str = "Dellivery NDR Rescue"
     app_version: str = "0.1.0"
     pilot_data_dir: Path | None = None

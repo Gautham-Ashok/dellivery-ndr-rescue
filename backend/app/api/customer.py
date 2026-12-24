@@ -1,6 +1,7 @@
 """Same-origin, cookie-bound demo API. Never accept a shipment or tenant selector."""
 import re
 import secrets
+from copy import copy
 from hashlib import sha256
 from urllib.parse import urlsplit
 
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from sqlalchemy.orm.exc import StaleDataError
 
 from ..agents.orchestrator import Orchestrator
 from ..agents.turns import lock_chat
@@ -36,6 +38,8 @@ class PrivateRoute(APIRoute):
                 response = JSONResponse({"detail": "invalid"}, 422)
             except HTTPException as exc:
                 response = JSONResponse({"detail": exc.detail}, exc.status_code)
+            except StaleDataError:
+                response = JSONResponse({"detail": "stale"}, 409)
             except OperationError as exc:
                 if exc.args == ("turn_limit",):
                     return JSONResponse({"detail": "limit"}, 429, headers={"Cache-Control": "no-store"})
@@ -70,6 +74,12 @@ def browser(request: Request, response: Response):
     return sha256(token.encode()).digest()
 
 
+def demo_bot(owner=Depends(browser), bot=Depends(get_bot)):
+    scoped = copy(bot)
+    scoped.workspace = owner
+    return scoped
+
+
 def authorized(bot, owner, revision=None):
     with bot.sessions() as db:
         demo = current(db, owner, bot.clock())
@@ -81,7 +91,7 @@ def authorized(bot, owner, revision=None):
 
 
 @router.get("/session")
-def session(owner=Depends(browser), bot=Depends(get_bot)) -> Session:
+def session(owner=Depends(browser), bot=Depends(demo_bot)) -> Session:
     with bot.sessions() as db:
         demo = current(db, owner, bot.clock())
         if not demo:
@@ -90,18 +100,18 @@ def session(owner=Depends(browser), bot=Depends(get_bot)) -> Session:
 
 
 @router.post("/demo")
-def create(body: Start, owner=Depends(browser), bot=Depends(get_bot)) -> Chat:
+def create(body: Start, owner=Depends(browser), bot=Depends(demo_bot)) -> Chat:
     start_demo(bot, owner, body)
     return snapshot(bot, authorized(bot, owner))
 
 
 @router.get("/messages")
-def history(owner=Depends(browser), bot=Depends(get_bot)) -> Chat:
+def history(owner=Depends(browser), bot=Depends(demo_bot)) -> Chat:
     return snapshot(bot, authorized(bot, owner))
 
 
 @router.post("/messages")
-def send(body: Turn, owner=Depends(browser), bot=Depends(get_bot)) -> Chat:
+def send(body: Turn, owner=Depends(browser), bot=Depends(demo_bot)) -> Chat:
     demo = authorized(bot, owner, body)
     text = body.text
     if body.choice:
@@ -117,18 +127,20 @@ def send(body: Turn, owner=Depends(browser), bot=Depends(get_bot)) -> Chat:
 
 
 @router.post("/language")
-def language(body: ChangeLanguage, owner=Depends(browser), bot=Depends(get_bot)) -> Chat:
+def language(body: ChangeLanguage, owner=Depends(browser), bot=Depends(demo_bot)) -> Chat:
     demo = authorized(bot, owner, body)
     with bot.sessions.begin() as db:
-        _, chat, _ = lock_chat(db, demo.conversation_id)
+        _, chat, parcel = lock_chat(db, demo.conversation_id)
         if chat.version != body.version or (chat.proposed_action or "").startswith("run:"):
             raise HTTPException(409, "stale")
+        if body.language not in bot._policy(db, parcel).languages:
+            raise HTTPException(422, "invalid")
         chat.language = body.language
     return snapshot(bot, demo)
 
 
 @router.post("/payment")
-def payment(body: Revision, owner=Depends(browser), bot=Depends(get_bot)) -> dict[str, str]:
+def payment(body: Revision, owner=Depends(browser), bot=Depends(demo_bot)) -> dict[str, str]:
     demo = authorized(bot, owner, body)
     view = snapshot(bot, demo)
     if not view.payment_available or body.version != view.version:

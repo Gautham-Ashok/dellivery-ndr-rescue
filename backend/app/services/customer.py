@@ -12,7 +12,6 @@ from ..integrations.tms.writes import IST
 from ..models import Conversation, Message, Operation, Shipment
 from ..models.common import UTCDateTime
 from ..schemas.customer import Bubble, Chat, Summary
-from .ingestion import policy_for
 from .operations import Case, OperationService
 
 # Operational records have a separate registry from the original domain schema.
@@ -96,7 +95,7 @@ def options(db, bot, chat, parcel, status, draft):
         return [d for d in days if not date_problem(d, now)] + ["change", "support"]
     if chat.proposed_action == "address_update":
         return ["change", "support"]
-    allowed = policy_for(db, parcel.tenant_id, parcel.brand, bot.settings, pilot_chat=True).actions
+    allowed = bot._policy(db, parcel).actions
     actions = {"schedule": "reattempt", "address": "address_update", "return": "rto"}
     if parcel.payment_mode == "COD":
         actions["pay"] = "prepaid"
@@ -137,7 +136,7 @@ def snapshot(bot, demo):
         elif chat.pending_confirmation_id:
             status = "confirming"
 
-        draft, date, slot = {}, None, None
+        draft, date, slot, address_hint = {}, None, None, None
         if status == "confirming" or (status == "active" and chat.proposed_action == "reattempt") or status == "reattempt":
             # Only decrypt locally. Never perform a TMS read for a poll.
             with bot.intake.client_factory(settings=bot.settings, api_key=bot.intake.key()) as client:
@@ -148,15 +147,20 @@ def snapshot(bot, demo):
                 else:
                     _, draft, _ = bot._load(service, case, parcel, chat)
                     date, slot = draft.get("date"), draft.get("slot")
+                    if chat.proposed_action == "address_update":
+                        address_hint = (draft["line1"][:1] + "••• · " + draft["landmark"][:1] + "••• · "
+                                        + draft["city"][:1] + "••• · PIN ••••" + draft["pincode"][-2:])
         messages = db.scalars(sa.select(Message).filter_by(conversation_id=chat.id)
                               .order_by(Message.sequence_no.desc()).limit(120)).all()
         mode = "PREPAID_PENDING" if status == "prepaid" else parcel.payment_mode
         summary = Summary(reference="•••• " + parcel.awb[-4:] if len(parcel.awb) > 4 else "••••",
                           brand=parcel.brand if re.fullmatch(r"[\w &.-]{1,60}", parcel.brand) else "—",
                           reason=chat.ndr.reason_code, payment=mode,
-                          updated=chat.last_activity_at, date=date, slot=slot)
+                          updated=chat.last_activity_at, date=date, slot=slot, address_hint=address_hint)
         return Chat(demo=demo.request_id, version=chat.version, language=chat.language,
                     status=status, human=chat.owner == "human", shipment=summary,
+                    handling=chat.owner == "human" and chat.state == "awaiting_reply",
+                    languages=list(bot._policy(db, parcel).languages),
                     ended=chat.state == "resolved" or status == "opt_out",
                     choices=options(db, bot, chat, parcel, status, draft),
                     proposal=chat.proposed_action if status == "confirming" else None,

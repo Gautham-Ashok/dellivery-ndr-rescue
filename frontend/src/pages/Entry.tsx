@@ -8,6 +8,7 @@ import {
   CircleHelp,
   FlaskConical,
   Languages,
+  LayoutDashboard,
   LoaderCircle,
   MapPinOff,
   PackageX,
@@ -63,6 +64,10 @@ export default function Entry() {
               <FlaskConical size={15} />
               Sandbox demo
             </span>
+            <Link className="help" aria-label="Operations Console" to="/ops">
+              <LayoutDashboard size={17} />
+              <span>Operations Console</span>
+            </Link>
             <button aria-label="How it works" className="help" onClick={() => help.current?.showModal()}>
               <CircleHelp size={18} />
               <span>How it works</span>
