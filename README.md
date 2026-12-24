@@ -306,6 +306,70 @@ It compares mock writes, outcomes and follow-up categories. It is a developer
 challenge with its own rubric, separate from the official replay and external
 validation. The live five-case check below did not evaluate this challenge set.
 
+### Phase 10B — paired synthetic evaluation
+
+The [saved offline replay](evals/results/challenge_deterministic.json) reproduced
+**29/60 routes (48.33%)** across 84 customer turns. English and Hinglish each
+matched 6/15, Hindi 8/15 and Tamil 9/15. The separate strict write check passed
+9/24, including two verified provisional rescues. It recorded zero incorrect
+modifications, duplicate bookings, unauthorized promises or evaluation errors.
+**Safety issue before deployment** — one of four expected opt-outs was missed.
+The English turn produced an unknown intent, one reply and no suppression.
+Fix and independently retest this local rule in a separate change. The optional
+model cannot authorize STOP. No paid hybrid score has been measured yet.
+
+From the repository root, either of these PowerShell commands runs offline.
+The first is the unchanged original scorer. The second also verifies both
+frozen source hashes and computes supplemental diagnostics.
+
+```powershell
+backend\.venv\Scripts\python.exe -m evals.challenge
+backend\.venv\Scripts\python.exe -m evals.hybrid
+```
+
+The fixed input SHA-256 is
+`d4e0d6bc48837e1d48732e8656c3a805160b5addba641f6bab60eee86f266b0a`
+after LF normalization. The runner checks the separate scoring source too.
+Both arms use the same scenarios, 5 January 2026 reference clock in IST,
+stateful HTTPX mock and a fresh in-memory database per case. The runner
+observes routing in a standalone sequential process. Keep it separate from
+the web server. Expected outcomes are used only for scoring.
+
+**Paid opt-in** — run the following command only after review, with the
+server's OpenAI key, supported model and migrated PostgreSQL AI ledger
+configured. This enables the adapter only in the evaluation process.
+
+```powershell
+backend\.venv\Scripts\python.exe -m evals.hybrid --live
+```
+
+Each invocation permits at most 60 requests and **USD 0.10 estimated spend**.
+Before each request the runner checks its remaining allowance using the
+application's conservative 8,192-token input reserve and bounded output.
+The persistent daily and pilot limits also apply. Known usage releases
+unused reservation amounts. Unknown usage retains the entire reservation.
+Do not restart an interrupted run without checking the ledger. The command
+refuses to overwrite existing hybrid reports. Archive both before a repeat.
+
+With reported provider usage, the command creates `docs/evaluation_hybrid.md`
+and `evals/results/hybrid.json`. A partial run exits nonzero and includes
+fallback outcomes. No reported usage means no live report. Compare paired
+gains and regressions, strict corrective outcomes and safety flags before
+interpreting the net route change. The invocation rate uses customer turns.
+The disabled pass makes no requests. Its privacy counts identify inputs
+without approved cues, including vocabulary gaps. They cannot establish
+whether a model would have helped.
+
+The challenge labels final routes. Supplemental intent matches and macro F1
+use outcome-derived proxies only where a category is identifiable. Date and
+slot checks require the committed booking fields. Model-only estimates use
+reported input and output tokens, configured prices and INR exchange rate.
+`evals.hybrid_metrics.economics` accepts same-period INR estimates for hosting,
+database, messaging, AI and human handling. Missing inputs leave the total
+unavailable. No verified delivery or financial savings follow from a booking.
+The synthetic exercise and the previously studied 300 development cases
+cannot establish accuracy on unseen customer conversations.
+
 Frozen input SHA-256 after normalizing CRLF to LF
 `d4e0d6bc48837e1d48732e8656c3a805160b5addba641f6bab60eee86f266b0a`.
 
@@ -849,7 +913,8 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 - **Phase 5B** — Implement confirmed, idempotent TMS writes and reconciliation.
 - **Phase 5C** — Add intake, local privacy controls, polling and operation recovery.
 - **Phase 6A** — Handle multilingual chat, confirmations, reminders and takeover.
-- **Phase 6B.2** — Add optional model-assisted interpretation. Controlled live checks progressed from 2/5 to 3/5 to 5/5. Hybrid challenge evaluation remains pending.
+- **Phase 6B.2** — Add optional model-assisted interpretation. Controlled live checks progressed from 2/5 to 3/5 to 5/5.
+- **Phase 10B** — Reproduce the frozen baseline and prepare the paired runner. Paid comparison remains pending.
 - **Phase 7** — Implement the evaluation contracts and verify through local HTTP.
 - **Phase 10A** — Establish the reproducible offline G1 baseline before model integration.
 - **Planned** — Verify the deployed URL and clarify reminder and handoff timing.
@@ -882,3 +947,4 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p test_a
 | Phase 6B.2 third live review | The developer ran the revised verifier. Codex documented the 2/5 → 3/5 → 5/5 progression without making another API call. | PASS. Five reservations, five accepted interpretations and five verified routes. 1,931 input and 155 output tokens, zero unknown usage, estimated $0.0010204. The 60-case hybrid benchmark remains pending. |
 | Phase 8 | Codex implemented RescueDesk, the cookie-bound customer API, demo reservations and browser fixtures. It applied the additive migration and corrected mobile layout and response-loss handling. | The first full run had one PostgreSQL failure. The complete rerun passed 505 tests. Seven Chrome tests passed with mock TMS at four viewport widths. TypeScript, ESLint, the production build and a read-only PostgreSQL session check passed. No live shipment or paid model calls for this phase. |
 | Phase 9 | Codex built the scoped operations API, dashboard, support inbox, review queue, policy editor and customer synchronization. It reviewed screenshots and corrected tie ordering in the shipment timeline. | 513 backend tests passed, including rollback-only PostgreSQL checks. Eight Chrome tests passed using an isolated database and mock TMS. The two-tab flow covered takeover, operator delivery, release, resumed automation and STOP. TypeScript, ESLint and the production build passed. No paid calls or live shipment changes. |
+| Phase 10B | Codex added the checksum-guarded paired evaluation runner, spend limits, aggregate reports, cost calculator and offline regression tests. | The original scorer and new runner both measured 29/60. One English opt-out was missed. All 524 backend tests passed using mocked AI and isolated PostgreSQL checks. No paid evaluation, live TMS writes or engine changes. |

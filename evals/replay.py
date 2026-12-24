@@ -71,11 +71,13 @@ def capture(trace, sessions, identifier, replies):
                                 "processing" if action.startswith("run:") else action, tuple(tags)))
 
 
-def replay(scenario, areas, reference=REFERENCE):
+def replay(scenario, areas, reference=REFERENCE, *, configure=None):
     trace = Trace()
     sandbox = Sandbox(scenario, areas, reference)
     with memory_db() as sessions:
         bot = sandbox.bot(sessions)
+        if configure is not None:
+            configure(bot)
         response = bot.start_conversation(sandbox.awb, sandbox.key)
         identifier = UUID(response["conversation_id"])
         capture(trace, sessions, identifier, response["messages"])
